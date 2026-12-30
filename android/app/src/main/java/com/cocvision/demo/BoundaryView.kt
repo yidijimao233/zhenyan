@@ -36,6 +36,12 @@ class BoundaryView @JvmOverloads constructor(
     }
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
+    fun clearImage() {
+        bitmap = null
+        dragging = false
+        invalidate()
+    }
+
     fun setup(bitmap: Bitmap, proposal: JSONObject) {
         this.bitmap = bitmap
         imageWidth = proposal.getDouble("width").toFloat()
@@ -64,12 +70,12 @@ class BoundaryView @JvmOverloads constructor(
         invalidate()
     }
 
-    private fun scale(): Float = if (imageWidth > 0) width / imageWidth else 1f
+    private fun scale(): Float = minOf(width / imageWidth, height / imageHeight).coerceAtLeast(.0001f)
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = if (imageWidth > 0) (w * imageHeight / imageWidth).toInt() else w
-        setMeasuredDimension(w, h)
+        setMeasuredDimension(w, resolveSize(h.coerceAtLeast(1), heightMeasureSpec))
     }
 
     private fun tileToView(u: Float, v: Float): Pair<Float, Float> {
@@ -77,13 +83,16 @@ class BoundaryView @JvmOverloads constructor(
         val step = hw / grid
         val x = cx + (u - v) * step
         val y = cy - ratio * hw + (u + v) * step * ratio
-        return Pair(x * s, y * s)
+        return Pair(x * s + (width - imageWidth * s) / 2, y * s + (height - imageHeight * s) / 2)
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val bmp = bitmap ?: return
-        canvas.drawBitmap(bmp, null, RectF(0f, 0f, width.toFloat(), height.toFloat()), bitmapPaint)
+        val s = scale()
+        val left = (width - imageWidth * s) / 2
+        val top = (height - imageHeight * s) / 2
+        canvas.drawBitmap(bmp, null, RectF(left, top, width - left, height - top), bitmapPaint)
 
         val g = grid.toFloat()
         val (tx, ty) = tileToView(0f, 0f)

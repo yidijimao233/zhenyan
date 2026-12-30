@@ -7,40 +7,102 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from coc_vision.detect.zoom import Looker
+from coc_vision.screenshot import ScreenScan, read_image
 
 _pending: dict = {}
 
 
-def prepare(image_path: str, names_json: str, size: int = 1280) -> bytes:
+def prepare(image_path: str, names_json: str, size: int = 1280, auto_hd: bool = False) -> bytes:
     from coc_vision.geometry.gridfit import anchor_table_for
 
-    names = json.loads(names_json)
-    image = Image.open(image_path).convert("RGB")
-    looker = Looker(image, names, anchor_table_for(names), size)
     _pending.clear()
-    _pending.update({"image": image, "path": image_path, "looker": looker})
-    return _next_input(looker)
+    names = json.loads(names_json)
+    scan = ScreenScan(image_path, names, anchor_table_for(names), size, recover=auto_hd)
+    _pending.update(scan=scan, path=image_path)
+    return _next_input(scan)
 
 
-def _next_input(looker: Looker) -> bytes:
-    array = looker.next()
-    return b"" if array is None else array.astype("<f4").tobytes()
+def _next_input(scan: ScreenScan) -> bytes:
+    if candidate := _pending.get("candidate"):
+        array = candidate.next()
+        return b"" if array is None else array.astype("<f4", copy=False).tobytes()
+    array = scan.next()
+    if array is None:
+        _pending.update(image=scan.looker.image, looker=scan.looker)
+        return b""
+    return array.astype("<f4", copy=False).tobytes()
 
 
 def step(output) -> bytes:
-    looker = _pending["looker"]
+    if "scan" not in _pending or ("looker" in _pending and "candidate" not in _pending):
+        raise ValueError("没有待处理的截图，请重新选图。")
+    scan = _pending["scan"]
+    looker = _pending.get("candidate", scan.looker)
     looker.take(np.frombuffer(bytes(output), dtype="<f4").reshape(1, 4 + len(looker.names), -1))
-    return _next_input(looker)
+    return _next_input(scan)
 
 
-def propose(image_path: str) -> str:
+def needs_repair() -> bool:
+    scan = _pending["scan"]
+    return scan.recover and not (scan.looker.projection is not None and scan.looker.placements == 1)
+
+
+def begin_repair() -> bytes:
+    from coc_vision.restore import restore
+
+    scan = _pending["scan"]
+    if not scan.recover or "looker" not in _pending or "candidate" in _pending or "comparison" in _pending:
+        raise ValueError("请先完成原图检测。")
+    candidate, method = restore(scan.looker)
+    _pending.update(candidate=candidate, method=method)
+    return _next_input(scan)
+
+
+def skip_repair():
+    _pending.pop("candidate", None)
+    _pending.pop("selected", None)
+    _pending["comparison"] = "高清修复未完成，已恢复原图识别。"
+
+
+def _choose(scan, wall_model):
+    from coc_vision.restore import describe, evaluate, prefer_repair
+
+    candidate = _pending.pop("candidate")
+    runner = _runner_of(wall_model)
+    old_rec, old = evaluate(scan.looker, runner)
+    new_rec, new = evaluate(candidate, runner)
+    improved = prefer_repair(old, new)
+    chosen, row = (new_rec, new) if improved else (old_rec, old)
+    heading = f"已选修复图 · {_pending['method']}" if improved else "已选原图 · 修复后未见明显改善"
+    if not row["grid"]:
+        heading = "两图网格均不稳，保留原图，请手动对齐"
+    comparison = f"{heading}\n原图　{describe(old)}\n修复　{describe(new)}"
+    if improved:
+        scan.looker, scan.changed = candidate, True
+        _pending.update(looker=candidate, image=candidate.image)
+    _pending.update(comparison=comparison, reliable=row["grid"])
+    if row["grid"] and row["unique"]:
+        _pending["selected"] = chosen
+
+
+def propose(image_path: str, preview_path: str | None = None, wall_model=None) -> str:
     from coc_vision.geometry.boundary import N, R, Boundary, find_boundary
 
     try:
-        image = Image.open(image_path)
+        scan = _pending.get("scan") if _pending.get("path") == image_path else None
+        if scan and "looker" not in _pending:
+            raise ValueError("截图尚未完成定位。")
+        if scan and "candidate" in _pending:
+            try:
+                _choose(scan, wall_model)
+            except Exception:
+                skip_repair()
+        if scan and scan.recover:
+            scan.check_edges()
+            scan.recover = False
+        looker = scan.looker if scan else None
+        image = looker.image if looker else read_image(image_path)[0]
         width, height = image.size
-        looker = _pending["looker"] if _pending.get("path") == image_path else None
         found = looker.projection if looker else None
         try:
             if found is not None:
@@ -54,8 +116,15 @@ def propose(image_path: str) -> str:
         if boundary is None or not (0 <= boundary.cx <= width and 0 <= boundary.cy <= height):
             hw = min(0.36 * width, 0.45 * height / R)
             boundary, auto = Boundary(cx=width / 2, cy=height / 2, hw=hw, score=0.0), False
-        sure = auto and found is not None and looker.placements == 1
+        sure = auto and found is not None and looker.placements == 1 and _pending.get("reliable", True)
         result = {"ok": True, "auto": auto, "sure": sure, "width": width, "height": height}
+        if scan:
+            result["screen_notes"] = scan.notes
+            result["comparison"] = _pending.get("comparison", "")
+            result["selected"] = "selected" in _pending
+            if preview_path and scan.changed:
+                scan.save_preview(preview_path)
+                result["normalized"] = True
         result.update(boundary.to_dict())
         return json.dumps(result, ensure_ascii=False)
     except Exception as error:
@@ -73,15 +142,24 @@ def _as_json(work) -> str:
         )
 
 
-def finish(out_dir: str, boundary: str | None = None, wall_model=None) -> str:
+def finish(out_dir: str, boundary: str | None = None, wall_model=None, selected: bool = False) -> str:
 
     def work() -> dict:
         from coc_vision.geometry.boundary import Boundary
 
         if "looker" not in _pending:
             raise ValueError("还没有调用 prepare")
-        aligned = Boundary.from_dict(json.loads(boundary)) if boundary else None
-        return _recognize_and_render(_pending["image"], _pending["looker"].result(), out_dir, aligned, wall_model)
+        ready = _pending.pop("selected", None)
+        if selected:
+            if ready is None:
+                raise ValueError("上次选图已过期，请重新导入。")
+            result = _render(_pending["image"], ready, out_dir)
+            _pending["rec"] = ready
+        else:
+            aligned = Boundary.from_dict(json.loads(boundary)) if boundary else None
+            result = _recognize_and_render(_pending["image"], _pending["looker"].result(), out_dir, aligned, wall_model)
+        result["notes"] = [*_pending["scan"].notes, *result.get("notes", [])]
+        return result
 
     return _as_json(work)
 
@@ -102,14 +180,18 @@ def locate(cls: str, x: float, y: float) -> str:
     return _as_json(work)
 
 
-def edit(edits_json: str, out_dir: str) -> str:
+def edit(edits_json: str, out_dir: str, wall_model=None) -> str:
 
     def work() -> dict:
+        from dataclasses import replace
         from coc_vision.pipeline import revise
 
         if "rec" not in _pending:
             raise ValueError("还没有识别结果")
-        rec = revise(_pending["image"], _pending["rec"], json.loads(edits_json))
+        old = _pending["rec"]
+        if wall_model is not None:
+            old = replace(old, wall_runner=_runner_of(wall_model))
+        rec = revise(_pending["image"], old, json.loads(edits_json))
         result = _render(_pending["image"], rec, out_dir)
         _pending["rec"] = rec
         return result
@@ -197,10 +279,16 @@ def run_on_pc(image_path: str, model_path: str, meta_path: str, out_dir: str, bo
     def model(raw: bytes) -> bytes:
         return run(np.frombuffer(raw, dtype="<f4").reshape(1, 3, meta["size"], meta["size"])).astype("<f4").tobytes()
 
-    raw = prepare(image_path, json.dumps(meta["names"]), meta["size"])
+    raw = prepare(image_path, json.dumps(meta["names"]), meta["size"], auto_hd=True)
     while raw:
         raw = step(model(raw))
-    return json.loads(finish(out_dir, boundary=boundary))
+    selected = False
+    if needs_repair():
+        raw = begin_repair()
+        while raw:
+            raw = step(model(raw))
+        selected = json.loads(propose(image_path)).get("selected", False) and boundary is None
+    return json.loads(finish(out_dir, boundary=boundary, selected=selected))
 
 
 if __name__ == "__main__":

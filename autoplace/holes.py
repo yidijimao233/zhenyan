@@ -28,12 +28,20 @@ def see(im, base, G, Gb):
     same = (np.abs(d).max(2) < 9) & (np.abs(d[..., 1] - (d[..., 0] + d[..., 2]) / 2) < 4) & (np.median(np.abs(A - B).mean(3), axis=2) < 8)
     lit = d.min(2) > 12; cells = [(x, y) for x in range(44) for y in range(44)]; dark = {c for c in cells if hidden(G, c)}; full = {c for c in cells if c in dark or not (same[c] or lit[c])}
     rim = [c for c in cells if c not in full and any((c[0] + i, c[1] + j) in full - dark for i in (-1, 0, 1) for j in (-1, 0, 1))]
-    if len(rim) >= 40 and sum(bool(lit[c]) for c in rim) < .2 * len(rim):
-        rough = np.median(np.abs(A - B - d[:, :, None]).mean(3), axis=2)
+    rough = np.median(np.abs(A - B - d[:, :, None]).mean(3), axis=2)
+    if len(rim) >= 40 and sum(bool(lit[c] and rough[c] < 3.5) for c in rim) < .3 * len(rim):
         full = {c for c in cells if c in dark or (slab(d[c]) if SCENE['石板发绿'] else not plain(d[c])) or rough[c] >= 7 or np.abs(d[c]).max() >= 45}
         if not SCENE['石板发绿']:
             wall = {c for c in cells if not same[c] and rough[c] >= 7 or np.abs(d[c]).max() >= 45}; stone = untouched(im, base, G, Gb, full - dark - wall)[1]
-            if stone is not None: full = dark | wall | {c for c in cells if stone[c] >= .5}
+            if stone is not None:
+                dim = d.mean(2); sure = [dim[c] for c in cells if c not in dark and rough[c] < 7 and stone[c] >= .5]; shade = np.median(sure) if len(sure) >= 40 else 0
+                if shade < -14: full = dark | wall | {c for c in cells if dim[c] <= shade / 2}; return holes(full), full
+                full = dark | wall | {c for c in cells if stone[c] >= .5}; u = set(cells) - wall - dark; low, up = u - full, u & full
+                if low and up:
+                    t = sum(float(np.median([stone[c] for c in g])) for g in (low, up)) / 2
+                    for x, y in u:
+                        q = {(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)}
+                        if q <= u and min(stone[c] for c in q) >= t and sum(stone[c] for c in q) >= 2: full |= q
         return holes(full), full
     still = untouched(im, base, G, Gb)[0]; H = [type(h)(c for c in h if still[tuple(c)]) for h in inner({c for c in cells if same[c] and c not in dark})]; return [h for h in H if h], full
 

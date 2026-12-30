@@ -14,6 +14,18 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 MOBILE_DIR = ROOT / "mobile_assets"
 
 
+def drop_local_paths(path: Path) -> None:
+    import onnx
+
+    model = onnx.load(str(path))
+    for row in model.metadata_props:
+        if row.key == "description":
+            row.value = "Ultralytics YOLO"
+        elif "\\" in row.value or "/Users/" in row.value or "/home/" in row.value:
+            row.value = ""
+    onnx.save(model, str(path))
+
+
 def export(weights: Path, size: int) -> tuple[Path, Path]:
     from ultralytics import YOLO
 
@@ -24,6 +36,7 @@ def export(weights: Path, size: int) -> tuple[Path, Path]:
     MOBILE_DIR.mkdir(exist_ok=True)
     target = MOBILE_DIR / "detector.onnx"
     shutil.copyfile(onnx_path, target)
+    drop_local_paths(target)
     meta = {
         "names": names,
         "size": size,

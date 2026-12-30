@@ -10,10 +10,16 @@ PARK = 20
 FAR = 2.2
 
 
+
+def picture(b):
+    w, h = b.w, b.h; raw = bytes((b.__dict__.get('raw') or b.b).shot(True)); return Image.frombuffer('RGBA', (w, h), raw, 'raw', 'RGBA', 0, 1).convert('RGB') if len(raw) == w * h * 4 else None
+
+
 class Split:
     on = False
     DIM = .2
     pulled = 0
+    checked_at = slid = None
     still = mine = False
     cx = 0.0; count = 0; sure = True; dirty = False; world = None; eaten = 0.0
 
@@ -42,8 +48,12 @@ class Split:
         return view.Lost(why)
 
     def split(s, o, a):
+        im = s.take(); seen, Split.checked_at, s.slid = s.checked_at, None, None
+        if seen is not None:
+            d = s.went(o, a, seen, im, 130); s.slid = None if d is None else bool(max(map(abs, d)) > 3)
+            if s.slid: raise s.lost('验完边以后地图自己动过')
         X, Y = s.map_at(*o); s.m = a * s.m / A; s.cx = X; s.off = TOP - Y / s.m; s.on = s.sure = True; s.dirty = False; s.world = {}
-        im = s.take(); s.keep(im, 2); s.ref = s.edges(s.world[2]); s.known = [s.rows(s.band)]
+        s.keep(im, 2); s.ref = s.edges(s.world[2]); s.known = [s.rows(s.band)]
         for _ in range(6):
             if s.within(): break
             s.check(s.pull_in()); s.keep(s.eye, 2); s.ref = s.edges(s.world[2])

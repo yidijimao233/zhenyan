@@ -3,6 +3,10 @@ import numpy as np
 from build import *
 import audit, corner, fill, holes, nav
 
+SHADE = set()
+_seen_by_audit = audit.hidden
+audit.hidden = lambda G, c: tuple(c) in SHADE or _seen_by_audit(G, c)
+
 def drop(G, x, n, tx, ty):
     return "放", [(x, 1690.0), (x, 1440.0), tuple(map(float, G.tile_to_pixel(tx + n/2 + P.off(n), ty + n/2 + P.off(n))))]
 def leg(G, a, d, n):
@@ -49,12 +53,75 @@ class Quick(Builder):
             if ok(im): return im
         if what == '菜单打开': raise pad.Unsafe('菜单没打开，请看一眼屏幕')
         raise P.Miss(f'等不到：{what}')
+    def ask(s, text, no, yes):
+        choose = getattr(getattr(s.p, 'b', None), 'choose', None)
+        if not choose: print('  没处问，往下走：', text, flush=True); return True
+        r = choose(text, no, yes)
+        if r == 3 or r and s.p.hit(): raise pad.Touched()
+        return r == 2
+    def scout(s):
+        p = s.p; view.now['tiny'] = p.home = False; im = p.recent(0.8); st = p.state_of(im); kept = '地图可能已经清空了，别保存，在右边的菜单里点红色的“取消”退出去，原来的阵型还在' if getattr(p, 'begun', False) else '还没动你的阵型'
+        for _ in range(12):
+            if st != 'other': break
+            time.sleep(0.4); im = p.half(); st = p.state_of(im)
+        if st == 'other': raise pad.Unsafe('不在编辑画面，或者右边的按钮被挡住了')
+        p.home = view.home(im)
+        a, who = view.size(im); known = True
+        if a is None:
+            import scale
+            if st == 'open': P.menu(p, False)
+            p.pinch(1400, 1060, 640, 150, why='缩到最小', allow=('open', 'closed')); time.sleep(0.8); im = p.half(); a, who = view.size(im, True); p.home = p.home or view.home(im)
+        if a is None: a, power = scale.look(im); known = scale.sure(im, a); who = f'没见过，花纹强 {power:.0f}'
+        print(f'  清空前看场景：{who}，一格半宽 {a:.1f}' + ('' if known else '，看不清'), flush=True); tiny = known and a < 12
+        p.check()
+        if p.hit(): raise pad.Touched()
+        if not known and not s.ask('没看清这个场景的格子有多大，清空以后可能摆不成。只要不保存，原来的阵型就还在。要清空试试吗？', '先不摆', '清空试试'): raise pad.Stopped('没看清这个场景的格子有多大，先不摆。' + kept)
+        if tiny and not s.mend: raise pad.Stopped('这个场景特别大，要先放大才能摆，“快速”还不会。换成“稳定”再来。' + kept)
+        if known and not s.mend and not view.roomy(a * .98): raise pad.Stopped('场景太小，一屏放不下整张地图，“快速”还不会分两屏摆。换成“稳定”，或者换个大一点的场景。' + kept)
+        view.now['tiny'] = tiny; p.scouted = True
+    home = False
+    def bag(s, blur):
+        return [{k: s.num.read(im, x) or blur for x, k, n, d in s.t.read(im) if n != '?'} for im in (s.p.half(), s.p.half())]
+    def sweep(s):
+        p = s.p
+        for k in range(3 if s.home else 1):
+            if not k or not P.asks(p.half()):
+                p.begun = 1; had = s.bag(9999) if s.home else []
+                try: p.tap(2540, 226, '移除全部', allow=('open',))
+                except pad.Unsafe:
+                    if not P.asks(p.half()): s.until(lambda im: p.state_of(im) == 'open', 10, '菜单露出来'); p.tap(2540, 226, '移除全部', allow=('open',))
+            try: s.until(P.asks, 3 if s.home else 6, '确认框')
+            except P.Miss:
+                if not s.home: raise
+                continue
+            p.raw('d 0 1690 1145;w 40;u 0', '确定收集全部'); since = [None, 0]; sure = [time.time()]
+            def gone(im):
+                if P.asks(im) and time.time() - sure[0] > 1.5: p.raw('d 0 1690 1145;w 40;u 0', '确定收集全部'); sure[0] = time.time()
+                if p.state_of(im) != 'open': since[:] = None, 0; return False
+                since[:] = since[0] or time.time(), since[1] + 1 if P.is_empty(im) else 0; s.home = p.home = s.home or view.home(im); s.empty = since[1] > 1 and not s.home; return since[1] > 1 or s.home and time.time() - since[0] > 1
+            s.until(gone, what='清空')
+            if s.home and since[1] < 2:
+                got = s.bag(0)
+                if not had or not any(min(b.get(k, 0) for b in got) > max(b.get(k, 0) for b in had) for k in got[0]): print('  框点掉了，栏里没变多', flush=True); continue
+            p.emptied = True; return
+        if getattr(p, 'emptied', False): return
+        if not s.ask('按了“移除全部”，没看见东西收回来。地图上现在是空的吗？', '不是空的', '是空的'): raise pad.Stopped('“移除全部”按了没反应，先停下。别保存，在右边的菜单里点红色的“取消”退出去，原来的阵型还在')
+    def cleared(s, im):
+        t = time.time(); n = 0; said = False
+        while time.time() - t < 30:
+            s.p.check()
+            k = P.sweep_key(im); n = n + 1 if k == '灰' else 0
+            if n > 1: s.empty = not s.home; return True
+            if k == '绿' or s.home and not k: return False
+            if time.time() - t > 2 and not said: s.p.tell('“移除全部”被挡住了，等它露出来'); said = True
+            im = s.p.half()
+        print('  “移除全部”一直看不清，当成没清空', flush=True); return False
     def wipe(s):
-        p = s.p; st = p.state_of(p.recent(0.8))
+        p = s.p; st = p.state_of(p.recent(0.8)); s.empty = False; view.now.pop('proof', None)
         for _ in range(4):
             if st != 'other': break
             time.sleep(0.4); st = p.state()
-        if st == 'other': raise pad.Unsafe('不在编辑画面')
+        if st == 'other': raise pad.Unsafe('“收集全部”的确认框还开着，没点掉' if P.asks(p.last[1]) else '不在编辑画面')
         if p.halved:
             try:
                 if st == 'open': P.menu(p, False)
@@ -68,11 +135,13 @@ class Quick(Builder):
         if P.only_on(im):
             p.tap(2540, 498, '恢复显示', allow=('open',)); im = s.until(lambda im: p.state_of(im) == 'open' and not P.only_on(im), what='恢复显示')
         p.only = False
-        if not P.is_empty(im):
-            p.tap(2540, 226, '移除全部', allow=('open',)); s.until(P.asks, what='确认框'); p.raw('d 0 1690 1145;w 40;u 0', '确定收集全部'); s.until(lambda im: p.state_of(im) == 'open' and P.is_empty(im), what='清空')
+        s.home = p.home = getattr(p, 'home', False) or view.home(im); SHADE.clear()
+        if not s.cleared(im): s.sweep()
+        got = s.bag(0) if s.mend else [{}]; p.stock = {k: min(b.get(k, 0) for b in got) for k in got[0]}
         p.pinch(1400, 1060, 640, 150, why='缩到最小', allow=('open',)); tray.fling(p); time.sleep(0.1); im = p.half(); s.early = None
         def look():
             t = time.time(); s.eyetime = 0
+            if view.now.get('tiny'): return
             try: s.early = view.calibrate(im, view.SPOTS_MENU), dict(view.now); s.eyetime = time.time() - t
             except view.Lost as e: print('  菜单开着没对上：', str(e)[:100], flush=True)
         s.eye = threading.Thread(target=look); s.eye.start()
@@ -84,7 +153,9 @@ class Quick(Builder):
                 d = view.shift(s.early[1]['ref'], view.edge(view.gray(s.p.recent(1.0))))[0]
                 if d[2] < 0.6 or abs(d[0]) + abs(d[1]) > 3: print('  对场景的那张图和现在的画面对不上，重认', [round(float(k), 2) for k in d], flush=True); s.early = None
             if s.early: h = s.p.recent(1.0); view.now.update(s.early[1], ref=view.edge(view.gray(h)), im=h); s.G = view.center(s.p, view.near(s.p, s.early[0]))
+            elif view.now.get('tiny'): raise view.Lost('特别大的场景，先放大')
             else: s.p.pinch(1400, 1000, 800, 180); time.sleep(0.5); s.G = view.near(s.p, view.calibrate(s.p.half())); s.G = view.center(s.p, s.G)
+            if s.mend and (s.p.far or view.now.get('who') in view.VAGUE): raise view.Lost('手机上每次都要验边' if s.p.far else '记住的这个场景，当初没验过边，验一次')
         except view.Lost as e:
             print('  ', str(e)[:120], flush=True); s.G = edges.locate(s.p, s.t.find(s.p, 'clan_castle') or s.t.find(s.p, 'mortar')); how = '新场景，摸了边界、验了外圈'
         if s.p.far and s.p.b.lean is None: edges.feel.try_lean(s.p, s.G, s.t.find(s.p, 'clan_castle') or s.t.find(s.p, 'mortar'))
@@ -93,9 +164,14 @@ class Quick(Builder):
     def careful(s):
         s.eye.join(); s.G = edges.locate(s.p, s.t.find(s.p, 'clan_castle') or s.t.find(s.p, 'mortar')); s.fits(); s.save_cam(); s.G0 = s.Gb = s.G; s.lap('重认区域、验外圈')
     def fits(s):
+        s.where_from = view.now['im'], view.fixed_view(*view.now['o'], view.now['a'])
         if view.seen_all() and not s.p.far: return
-        if not s.mend: raise pad.Stopped('这个场景太小，一屏放不下整张地图，“快速”还不会分段摆。换成“稳定”，或者给这个阵型位换个大一点的场景')
-        got = s.p.split(view.now['o'], view.now['a'])
+        if not s.mend: raise pad.Stopped('场景太小，一屏放不下整张地图，“快速”还不会分两屏摆。地图已经清空了，别保存。在右边的菜单里点红色的“取消”退出去，原来的阵型还在。再摆的时候换成“稳定”')
+        b = s.p.b
+        if getattr(b, 'split', None):
+            import split; eye = view.now.get('eye') if s.p.far else split.picture(b); still = view.steady(s.p); split.Split.checked_at = eye if still else None
+            if still is False: raise view.Lost('认完位置以后地图自己动过')
+        got = s.p.split(view.now['o'], view.now['a']); s.loose = getattr(s.p.b, 'slid', None) is None
         if not got: raise pad.Stopped('这个场景太小，缩到底也放不下整张地图，边上的点不到。给这个阵型位换个大一点的场景再摆')
         s.p.tell('场景小，分段摆'); s.G = view.whole(*got)
     def save_cam(s):
@@ -125,7 +201,7 @@ class Quick(Builder):
     def recover(s):
         for _ in range(30):
             try:
-                if s.p.settle_down(): raise Restart('离开过编辑画面，从头摆')
+                if s.p.settle_down(): s.p.scouted = False; raise Restart('离开过编辑画面，从头摆')
                 s.holding = None
                 s.tidy()
                 if s.p.astray(): raise Restart('地图缩放过或挪得太远，从头摆')
@@ -137,7 +213,8 @@ class Quick(Builder):
         raise pad.Stopped('一直有人碰屏幕')
     leg = 0; last_leg = True
     def place_all(s, B, W, road):
-        if not s.p.halved: s.p.tell(f'摆城墙，{len(W)} 块'); s.quick_walls(W, road); s.p.tell(f'摆建筑，{len(B)} 座'); s.quick_buildings(B); return
+        s.p.emptied = False; B, W, road, last = s.around(B, W, road)
+        if not s.p.halved: s.p.tell(f'摆城墙，{len(W)} 块'); s.quick_walls(W, road); s.p.tell(f'摆建筑，{len(B)} 座'); s.quick_buildings(B); s.try_last(last); return
         for k, (b, w, single) in enumerate(s.halves(B, W)):
             s.leg, s.last_leg = k, k == 1; name = '下半张' if k else '上半张'
             for _ in range(12):
@@ -147,7 +224,58 @@ class Quick(Builder):
                     break
                 except pad.Touched: s.recover()
             else: raise pad.Stopped('一直有人碰屏幕')
+            s.watch()
             s.p.tell(f'{name}：摆城墙，{len(w) + len(single)} 块'); chains, small = plan(w); s.quick_walls(w + single, (chains, small + single)); s.p.tell(f'{name}：摆建筑，{len(b)} 座'); s.quick_buildings(b)
+        s.try_last(last)
+    treed = (); walled = 0
+    veiled = ()
+    def around(s, B, W, road):
+        import scale; s.treed = []; s.walled = 0; SHADE.clear()
+        s.bared = [(s.base, s.Gb)]; s.watch(); s.mend and s.watch()
+        s.count_up()
+        if not s.home: return B, W, road, []
+        D = scale.strange(s.base, s.Gb); bad = {tuple(map(int, c)) for c in np.argwhere(D > scale.TAKEN)}; shade = {tuple(map(int, c)) for c in np.argwhere(D > scale.SHADE)}; foot = lambda b: fill.cells_at(building_size(b['type']), b['tx'], b['ty'])
+        if len(shade) > 400: print(f'  {len(shade)} 格都不像空地，没看准，不管', flush=True); return B, W, road, []
+        near = {(u - i, v - j) for u, v in bad for i in (0, 1, 2) for j in (0, 1, 2) if u >= i and v >= j and D[u - i, v - j] > scale.SHADE / 2}
+        SHADE.update(shade | near); last = [b for b in B if bad & set(foot(b))]; walls = [c for c in W if tuple(c) in bad]; print(f'  地图上有 {len(bad)} 格像长着东西，另外挡住 {len(shade - bad)} 格；压到建筑 {len(last)} 座、墙 {len(walls)} 块', flush=True)
+        if not s.mend or not last and not walls: return B, W, road, []
+        s.walled = len(walls); W = [c for c in W if tuple(c) not in bad]; return [b for b in B if not any(b is q for q in last)], W, plan(W), last
+    bared = (); stray = 0; mull = None; loose = False
+    empty = False
+    def watch(s):
+        for _ in range(3):
+            im = s.p.half()
+            if s.p.state_of(im) == 'closed': s.bared.append((im, s.G)); return
+    def count_up(s):
+        had = getattr(s.p, 'stock', None) or {}; got = s.bag(9999) if had else [{}]; order = list(had); last = max((order.index(k) for k in got[0] if k in had), default=-1)
+        s.stray = sum(max(b.get(k, 0) for b in got) < q for n, (k, q) in enumerate(had.items()) if n <= last)
+    def think(s):
+        box = []; t = threading.Thread(target=lambda: box.append(s.last_word())); s.mull = t, box; t.start()
+    def doubts(s):
+        if s.mull: s.mull[0].join()
+        return s.mull[1][0] if s.mull and s.mull[1] else ['没看清开摆以前地图上干不干净，看一眼有没有多出来的东西']
+    def last_word(s):
+        import scale; G = s.Gb; out = []; side = lambda u, v: (lambda x, y: ('左' if x < -8 else '右' if x > 8 else '') + ('上' if y < -8 else '下' if y > 8 else ''))(u - v, u + v - 43)
+        ref = view.edge(view.gray(s.base)); s.bared = s.bared[:1] + [q for q in s.bared[1:] if view.verdict(view.shift(ref, view.edge(view.gray(q[0]))), (0, 0)) is not False]
+        if len(s.bared) < 2: raise view.Lost('开摆以前没看够两眼')
+        x, y = (np.asarray(q) for q in G.tile_to_pixel(*np.meshgrid(np.arange(44) + .5, np.arange(44) + .5, indexing='ij'))); blind = np.array([[_seen_by_audit(G, (u, v)) for v in range(44)] for u in range(44)]) | ((y > 780) & (y < 1050) & ((x < 270) | (x > 2590)))
+        L = scale.leftover(scale.plainest(s.bared), blind); hide = [(u, v) for u, v in np.argwhere(blind).tolist() if max(u, v) < 43 and blind[(slice(u, u + 2), slice(v, v + 2)) if u + v < 43 else (slice(max(0, u - 1), u + 2), slice(max(0, v - 1), v + 2))].all()]
+        if L:
+            print('  开摆以前不像空地的', L, flush=True); w = side(*L[0][len(L[0]) // 2])
+            out.append(f"开摆以前地图上就有 {len(L)} 处不像空地（{'头一处' if len(L) > 1 else ''}在{'最' + w + '边' if w else '中间'}），可能是{'树、石头，也可能是' if s.home else ''}没收走的东西，没法核对，看一眼")
+        if len(hide) and not s.empty: w = side(*hide[len(hide) // 2]); out.append(f"地图{'最' + w + '边' if w else ''}有一截一直看不见，不知道有没有没收走的东西，看一眼")
+        if s.stray: out.append(f'认位置的时候有 {s.stray} 样东西没收回栏里，可能落在地图上了，看一眼')
+        if s.loose: out.append('分两屏以前地图动没动过没看清，整套有没有偏一格说不准，看一眼')
+        elif not view.proven(*s.where_from, s.p.far):
+            old = not s.mend and not s.p.far and view.agree(*s.where_from, old=True)
+            out.append('这个场景是以前的版本记住的，位置没验过，看一眼整套有没有偏一格。换“稳定”摆成一次，以后就不用看了' if old else '地图的位置没有凭据，整套有没有偏一格说不准，看一眼')
+        return out
+    def try_last(s, last):
+        if last: s.p.tell(f'有 {len(last)} 座的地方像长着树，试一试'); s.t.gone = set(); s.book = {}
+        for b in last:
+            r = s.put(b['type'], building_size(b['type']), b['tx'], b['ty']); s.fail = 0; P.deselect(s.p); print(f"  {b['type']} ({b['tx']},{b['ty']}) 试放：{r}", flush=True)
+            if r != 'ok': s.todo.append(b)
+            if r == '红': s.treed.append(b)
     def halves(s, B, W):
         out = ([], [], []), ([], [], []); row = abs(s.px(1, 0)[1] - s.px(0, 0)[1])
         for b in B: n = building_size(b['type']); k = s.p.side([(*s.px(b['tx'] + n/2 + P.off(n), b['ty'] + n/2 + P.off(n)), False)]); out[1 if k is None else k][0].append(b)
@@ -451,6 +579,9 @@ class Quick(Builder):
     def compare(s, im, B, W):
         foot = {(b['type'], b['tx'], b['ty']): fill.cells_at(building_size(b['type']), b['tx'], b['ty']) for b in B if b['type'] != holes.HIDDEN}; inside = {c for v in foot.values() for c in v}; WS = {tuple(c) for c in W}
         g = audit.ground(im, s.base, s.G, s.Gb, inside, WS); hid = lambda c: audit.hidden(s.G, c); gone = [k for k, v in foot.items() if sum(-.5 < g[c] < .5 and not hid(c) and not (k[0] == 'dark_spell_factory' and c[0] - k[1] + c[1] - k[2] < 2) for c in v) >= (1 if k[0] == 'dark_spell_factory' else 2)]; gone += s.slid(g, foot, gone, inside | WS | {c for b in B if b['type'] == holes.HIDDEN for c in fill.cells_at(2, b['tx'], b['ty'])}); vague = s.behind(g, foot, WS, {c for b in B if b['type'] == holes.HIDDEN for c in fill.cells_at(2, b['tx'], b['ty'])}); s.inside = inside - {c for k in gone for c in foot[k]}; miss, more = audit.walls_wrong(im, s.G, WS, s.inside)
+        if s.home and more:
+            was = audit.detail(s.base.resize((2800, 1840)), s.Gb, more); now = audit.detail(im, s.G, more); more = [c for c in more if now[c] - was[c] >= 6]
+        s.veiled = [k for k, v in foot.items() if k not in gone and 2 * sum(c in SHADE for c in v) >= len(v)]
         s.stands = {(x, y) for x in range(44) for y in range(44) if g[x, y] > .5 and not hid((x, y)) and (x, y) not in WS and (x, y) not in set(more)}; s.rightly = {c for k, v in foot.items() if k not in gone for c in v}
         s.vague = [k for k in vague if k not in gone]; full = {(x, y) for x in range(44) for y in range(44) if not -.5 < g[x, y] <= .5 or hid((x, y))}; s.taken = full | (WS - set(miss)) | set(more); over = {c for c in full - inside - WS if not hid(c)}
         return gone, miss, more, sorted(c for c in over if all((c[0]+i, c[1]+j) in over for i in (0, 1) for j in (0, 1)))
@@ -493,7 +624,7 @@ class Quick(Builder):
         was = None; s.unread = False; full = B; lack = max(0, len(W) - s.wall_have); s.spare_walls = max(0, s.wall_have - len(W)); s.bare = set(); s.t.gone = set(); s.book = {}
         for t in range(4):
             s.sync(); s.G0 = s.G; P.deselect(s.p); print('  · 镜头对好', flush=True); s.rest = s.left_over(); print('  · 栏数完', flush=True); s.at_start = False; more_of = lambda n: sum(q for k, (m, q) in s.slots.items() if m == n)
-            for b in [b for b in s.todo if s.mend and more_of(b['type'])]:
+            for b in [b for b in s.todo if s.mend and more_of(b['type']) and not any(b is q for q in s.treed)]:
                 if s.put(b['type'], building_size(b['type']), b['tx'], b['ty']) == 'ok': s.todo = [m for m in s.todo if m is not b]
                 P.deselect(s.p); s.rest = s.left_over()
             B = [b for b in full if not any(b is m for m in s.todo)]; im = s.walls_only(); print('  · 截好图', flush=True); gone, miss, more, over = s.compare(im, B, W); more = [c for c in more if c not in s.bare]; need = collections.Counter(b['type'] for b in B); s.kinds = {}

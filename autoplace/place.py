@@ -2,7 +2,7 @@ import time, sys
 import numpy as np
 sys.path.insert(0, __import__('os').path.join(__import__('os').path.dirname(__import__('os').path.abspath(__file__)), '..'))
 import view
-from pad import W2, H2, Unsafe
+from pad import Base, W2, H2, Unsafe
 
 HERE = __import__('os').path.dirname(__import__('os').path.abspath(__file__))
 class Miss(Exception): pass
@@ -87,9 +87,15 @@ def menu(p, want):
 def only_on(im):
     return im.getpixel((1300, 235))[0] < 180
 def asks(im):
-    r, g, b = im.getpixel((620, 480)); r2, g2, b2 = im.getpixel((845, 540)); return min(r, g, b) > 215 and g2 > 200 and b2 < 170
-def is_empty(im):
-    r, g, b = im.getpixel((1375, 95)); return abs(r-g) < 20 and abs(g-b) < 20
+    if Base.state_of(im) != 'other': return False
+    a = np.asarray(im.crop((500, 470, 900, 546)).convert('RGB'), dtype=np.int16); w, no, ok = a[:20], a[64:, 10:90], a[64:, 300:390]
+    return bool(w.min() > 190 and np.ptp(w, axis=2).max() < 25 and (no[..., 0] - no[..., 2]).min() > 70 and no[..., 0].min() > 210 and (no[..., 0] > no[..., 1]).all() and (ok[..., 1] - ok[..., 2]).min() > 60 and ok[..., 1].min() > 210 and (ok[..., 1] > ok[..., 0]).all())
+def sweep_key(im):
+    a = np.asarray(im.crop((1350, 79, 1399, 147)).convert('RGB'), dtype=np.int16); key = a[14:51, :27]; rim = np.concatenate([q.reshape(-1, 3) for q in (a[:3, :27], a[-2:, :27], a[14:51, -6:])])
+    if np.abs(rim - (72, 73, 68)).max() > 16: return None
+    if np.ptp(key, axis=2).max() <= 20 and key.min() > 110 and key.max() < 246: return '灰'
+    return '绿' if (key[..., 1] - key[..., 2]).min() > 50 and (key[..., 1] >= key[..., 0]).all() else None
+def is_empty(im): return sweep_key(im) == '灰'
 def clear(p):
     menu(p, True)
     for _ in range(4):

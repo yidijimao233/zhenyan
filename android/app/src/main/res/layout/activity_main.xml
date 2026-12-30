@@ -9,6 +9,13 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:padding="16dp">
+        <Button
+            android:id="@+id/updateButton"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:visibility="gone" />
         <TextView
             android:id="@+id/intro"
             android:layout_width="match_parent"
@@ -102,6 +109,15 @@
                 android:layout_height="wrap_content"
                 android:text="@string/realign" />
         </LinearLayout>
+        <TextView
+            android:id="@+id/comparison"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:lineSpacingExtra="3dp"
+            android:textSize="14sp"
+            android:textIsSelectable="true"
+            android:visibility="gone" />
         <LinearLayout
             android:id="@+id/alignPanel"
             android:layout_width="match_parent"

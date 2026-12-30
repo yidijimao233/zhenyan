@@ -100,13 +100,16 @@ def map_box(frame: Frame, projection: GridProjection, half: float, model: int = 
 class Looker:
 
     def __init__(self, image: Image.Image, names: Sequence[str], table: AnchorTable, size: int = 1280,
-                 views: Sequence[float] | None = None) -> None:
-        self.image, self.names, self.table, self.size = image.convert("RGB"), list(names), table, size
+                 views: Sequence[float] | None = None, *, wide_retry: bool = False) -> None:
+        self.image = image if image.mode == "RGB" else image.convert("RGB")
+        self.names, self.table, self.size = list(names), table, size
         self.views = tuple(VIEWS if views is None and table.town_hall == 19 else views or ())
         self.projection: GridProjection | None = None
         self.placements = 0
         self.boxes: list[Frame] = []
         self.frame: Frame = content_box(self.image) if self.views else (0, 0, *self.image.size)
+        w, h = self.frame[2] - self.frame[0], self.frame[3] - self.frame[1]
+        self.wide_retry = wide_retry and w > h * 16 / 9
         self._rough: list[tuple[list[Detection], RawBoxes]] = []
         self._close: list[tuple[list[Detection], RawBoxes]] = []
         self.info: LetterboxInfo | None = None
@@ -115,8 +118,9 @@ class Looker:
     def next(self) -> np.ndarray | None:
         if self._rough_again():
             part = self.image.crop(self.frame)
-            array, self.info = letterbox(part, self.size)
-            if self._rough:
+            full = len(self._rough) == 2
+            array, self.info = letterbox(part, self.size, max_aspect=None) if full else letterbox(part, self.size)
+            if len(self._rough) == 1:
                 array, self.info = letterbox(part, self.size, max_scale=self.info.scale / 2)
             self.offset = self.frame[:2]
         elif len(self._close) < len(self.boxes):
@@ -129,7 +133,9 @@ class Looker:
         return array
 
     def _rough_again(self) -> bool:
-        return not self._rough or (len(self._rough) < 2 and self.projection is None and bool(self.views))
+        return not self._rough or (
+            len(self._rough) < 2 + int(self.wide_retry) and self.projection is None and bool(self.views)
+        )
 
     def take(self, output: np.ndarray) -> None:
         found = shifted(decode(output, self.info, self.names, conf=SURE), *self.offset)
