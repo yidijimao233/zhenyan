@@ -371,6 +371,32 @@ class Quick(Builder):
         while n < len(c) and c[n][1] >= 0 and c[n][2] not in ('?', '其他') and not todo.get(c[n][2]): n += 1
         n -= 1
         kinds = sum(map(bool, todo.values())); rounds = lambda see: -(-kinds // see); return min(n, 7) if 0 < n < len(c) - 1 and rounds(len(c) - 1 - n) - rounds(len(c) - 1) >= 2 else 0
+    def verify_batch(s, c, expect, who):
+        # 蓝卡收拢时可能暂时少一格。只重读库存，不重复拖放。
+        required = set()
+        for attempt in range(3):
+            seen = {k for _, k, _, _ in c}
+            off = {n for _, k, n, q in c if k in expect and expect[k] != (q or 1) and not n.startswith('wall')}
+            lost = {k for k, v in expect.items() if v > 0 and k not in seen} if s.at_start and len(c) >= 9 else set()
+            lost.update(required - seen)
+            if not lost and (not off or off == {who[-1][1]['type']}): return c
+            if s.p.hit(): return c
+            if attempt < 2:
+                time.sleep(0.18)
+                required.update(lost)
+                required.update(k for _, k, n, _ in c if n in off and expect.get(k, 0) > 0)
+                row = s.one_face(s.still())
+                if row:
+                    c = row
+                    s.note_odd(c)
+        if not s.tired:
+            reasons = []
+            if lost: reasons.append(f'{len(lost)} 个库存格未识别')
+            if off: reasons.append('数量不符：' + '、'.join(sorted(off)))
+            raise Again('连放后复核库存失败，' + '，'.join(reasons))
+        s.unsure = [*s.unsure, *(b['type'] for _, b in who)]
+        return c
+
     def quick_buildings(s, B):
         todo = collections.defaultdict(list)
         if s.leg: B = B + s.todo
@@ -382,11 +408,8 @@ class Quick(Builder):
             for _ in range(80):
                 if s.p.hit(): s.recover(); spare = {}; was = expect = None; quiet = 0; s.at_start = True
                 back = s.back.copy(); c = s.one_face(s.still(was=was, expect=expect)); strange = False; s.note_odd(c)
-                off = {n for x, k, n, q in c if expect and k in expect and expect[k] != (q or 1) and not n.startswith('wall')}
-                lost = {k for k, v in (expect or {}).items() if v > 0 and s.at_start and k not in {q[1] for q in c}} if len(c) >= 9 else set()
-                if who and (lost or off and off != {who[-1][1]['type']}) and not s.p.hit():
-                    if not s.tired: raise Again(f'有一下没抓起来，后面的可能抓错了，{len(off)} 种数目不对')
-                    s.unsure = [*s.unsure, *(b['type'] for _, b in who)]
+                if who and expect:
+                    c = s.verify_batch(c, expect, who)
                 who = []
                 if s.moved() and not s.p.hit(): raise Again('摆建筑的时候地图被拖动了，前面的都偏了')
                 jump = s.blocked(c, todo)
