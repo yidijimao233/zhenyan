@@ -10,7 +10,8 @@ FIRST = 57
 CARD = 394
 LATE = "等太久没看到村庄主界面。进到主界面后，回应用再点一次“摆上去”"
 gray = lambda im: np.asarray(im.convert("L"), dtype=np.float32)
-MARKS = {n: Image.open(os.path.join(HERE, "nav", n + ".png")).convert("L") for n in ("hand", "remove", "enabled", "ranked", "restored", "idle")}
+MARKS = {n: Image.open(os.path.join(HERE, "nav", n + ".png")).convert("L")
+         for n in ("hand", "remove", "enabled", "ranked", "restored", "idle", "key")}
 
 
 def find(im, name, box, scales=(1.0,)):

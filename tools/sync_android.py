@@ -100,7 +100,7 @@ def main() -> int:
 
     assets = main_dir / "assets"
     assets.mkdir(parents=True, exist_ok=True)
-    for name in ("detector.onnx", "detector.json"):
+    for name in ("detector.onnx", "detector.json", "editor.onnx", "editor.json"):
         shutil.copyfile(ROOT / "mobile_assets" / name, assets / name)
     print(f"模型：{(assets / 'detector.onnx').stat().st_size / 1e6:.1f} MB")
     walls = ROOT / "mobile_assets" / "walls.onnx"

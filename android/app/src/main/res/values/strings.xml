@@ -23,7 +23,8 @@
     <string name="mode_fast_later">“快速”还在试，试稳了再开放。</string>
     <string name="realign">位置不对？重新对齐地图边界</string>
     <string name="place_align_first">这张图没有对齐地图边界，摆进去可能整体偏几格。请点“重新对齐地图边界”，对好再识别。</string>
-    <string name="slot_none">摆到哪一格，每次都由你在游戏里点</string>
+    <string name="slot_none">请自己打开备用阵型编辑画面，再点「就摆这里」。确认后会清空该位置。</string>
+    <string name="share_screen">MuMu 兼容截图（遇到黑图时勾选，每次需授权系统共享屏幕，结束即关闭）</string>
     <string name="need_service_title">要先打开一个权限</string>
     <string name="need_service">替你拖动建筑要用到系统的“无障碍”。点“去打开”，在“已安装的服务”里找到“阵型识别”，打开开关，再回来点“摆上去”。</string>
     <string name="need_service_go">去打开</string>
@@ -35,14 +36,14 @@
     <string name="phone_later">手机上的自动摆阵还没做好，做好了再开放。识别照常能用。</string>
     <string name="too_coarse">这台手机的屏幕是 %1$d×%2$d，字太小，建筑的数目可能读错，所以自动摆阵关着。识别照常能用。</string>
     <string name="phone_screen">\n手机上是试用，摆完多看一眼再保存。要你自己先点进要用的阵型位、打开编辑画面。位置里已经摆着阵型的，先点菜单里的“移除全部”，再收起右边的菜单，把建筑栏拖到最左边，它再接着摆。“快速”手机上还没开放。</string>
-    <string name="other_screen">\n这台平板要你自己先点进要用的阵型位、打开编辑画面，它再接着摆。</string>
+    <string name="other_screen">\n进入备用阵型编辑后点「就摆这里」，不用手动移除。</string>
     <string name="low_screen">\n屏幕清晰度偏低，摆完可能对不上账，多看一眼。</string>
     <string name="trial">测试版，用到 %1$s 为止，到时间自动停用。</string>
     <string name="over_title">测试版到期了</string>
     <string name="over">这一版用到 %1$s 为止。想接着用，到 github.com/yidijimao233/zhenyan 下载新版。</string>
     <string name="over_ok">知道了</string>
     <string name="must_title">用之前必看</string>
-    <string name="must">1. 有封号风险。游戏对脚本有限制，风险请自我把控。\n\n2. 只有平板能摆，手机上只能识别。只认 19 本。\n\n3. 摆到哪一格由你选，只试过战争基地。选中的那格会先被清空，别选正在用的。国际服和别的分辨率，要自己先点进那一格，打开编辑画面。\n\n4. 它不替你保存。摆完对着原图看一遍，补上陷阱，再自己点“稍后完成”。两座一样大的建筑放反了，它看不出来。\n\n5. 摆的时候别碰屏幕。要停，点上面条子里的“停止”。没摆完就停下的，别保存：点扳手，点“取消”，再点“确定”，原来的阵型还在。\n\n6. 特别大的场景摆不了，小场景只能用“稳定”。清明、水墨、皮影、青云、大秦以外的皮肤，容易认错。</string>
+    <string name="must">1. 有封号风险。游戏对脚本有限制，风险请自我把控。\n\n2. 只有平板能摆，手机上只能识别。只认 19 本。\n\n3. 摆到哪一格由你选，只试过战争基地。请自己打开备用位置的编辑画面，点「就摆这里」会清空该位置，别选正在用的。\n\n4. 它不替你保存。摆完对着原图看一遍，补上陷阱，再自己点“稍后完成”。两座一样大的建筑放反了，它看不出来。\n\n5. 摆的时候别碰屏幕。要停，点上面条子里的“停止”。没摆完就停下的，别保存：点扳手，点“取消”，再点“确定”，原来的阵型还在。\n\n6. 特别大的场景摆不了，小场景只能用“稳定”。清明、水墨、皮影、青云、大秦以外的皮肤，容易认错。</string>
     <string name="must_ok">看完了</string>
     <string name="old_android">摆阵要安卓 11 以上，这台不行。识别照常能用。</string>
     <string name="place_busy">正在摆，先等它摆完或点停止</string>

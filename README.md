@@ -14,7 +14,7 @@
 
 1. **有封号风险。** 游戏对脚本有限制，风险请自我把控。
 2. **目前只开放平板端。** 手机上能装、能识别，自动摆阵是关着的，做好了再开放。iPhone 和 iPad 装不了。只认 19 本。
-3. **摆到哪一格由你选，只试过战争基地。** 它停在阵型列表等你，点一下要用的那格，再点“就用它”，才会清空那一格、开始摆。别选正在用的。国际服和别的分辨率，要自己先点进那一格，打开编辑画面。国际服只试过 1 套，游戏语言是中文，别的语言没试过。
+3. **摆到哪一格由你选，只试过战争基地。** 请自己打开备用阵型位的编辑画面，再点“就摆这里”。确认后会移除这个位置的建筑，别选正在用的。国际服只试过 1 套，游戏语言是中文，别的语言没试过。
 4. **它不替你保存。** 摆完对着原图看一遍，补上陷阱，再自己点“稍后完成”。两座一样大的建筑放反了，它看不出来。
 5. **摆的时候别碰屏幕。** 要停，点上面条子里的“停止”。没摆完就停下的，不管是你停的还是它自己停的，**别保存**，阵型位多半已经清空了。这样退出，原来的阵型还在：点右边的扳手打开菜单，点红色的“取消”，弹出“要取消编辑吗？”，再点“确定”。“取消”上面的“稍后完成”是保存，别点错。国际服的按钮没看过，可能不一样。
 6. **特别大的场景摆不了**，就是缩到最小以后，地图只占屏幕一小块的那种。它会先清空阵型位，试两遍再停下。小场景只能用“稳定”。清明、水墨、皮影、青云、大秦以外的皮肤，容易认错。
@@ -46,7 +46,7 @@
    安卓 13 以上如果开关是灰的，先到 系统设置 → 应用 → 阵型识别，点右上角三个点，选“允许受限制的设置”，再回来开。
    - **稳定**：摆完自己核对，不对的修好再对一遍。整张地图放得下的约 1 到 2 分钟。熔岩那类小场景约 2 到 5 分钟，是以前的版本测的，这一版没重测。头一次在某个场景里摆，还要多一分多钟认场景。第一次建议用它。
    - **快速**（测试中）：平时约半分钟，头一次用或建筑升级以后约 1 到 2 分钟。只核对一遍，小场景用不了。
-4. 屏幕是 2800×1840、玩国服的，它会自己打开阵型列表，等你选好格子再开始。别的情况，要自己先点进一个没在用的阵型位、打开编辑画面，它再接着摆。
+4. 自己进入备用阵型位的编辑画面，核对位置后点“就摆这里”。程序会检查菜单、移除建筑并确认场地已清空。若无障碍截图全黑，可返回应用勾选“MuMu 兼容截图”再试。系统会为本次摆阵请求屏幕共享权限，结束时自动关闭。
 
 ## 做到什么程度
 
@@ -107,7 +107,7 @@ The app itself is only in Chinese for now, so buttons are shown below in Chinese
 
 1. **Your account could be banned.** The game restricts scripts. Use it at your own risk.
 2. **Tablets only for now.** On a phone you can install it and read layouts, but automatic placement is switched off until it is ready. It does not run on iPhone or iPad. Town Hall 19 only.
-3. **You choose the layout slot. Only War Base slots have been tried.** The app stops at the layout list and waits. Tap the slot you want, then tap “就用它” (Use this one). Only then does it clear that slot and start placing. Don't pick a layout you are using. On the international version of the game, or at other screen resolutions, open the slot and enter the editor yourself first. The international version has been tried with one layout only, with the game set to Chinese. No other game language has been tried.
+3. **You choose the layout slot. Only War Base slots have been tried.** Open a spare slot in the editor yourself. Tapping “就摆这里” (Place here) confirms that the app may clear it. Don't select a slot you use. The international version has been tried with one layout only, with the game set to Chinese. No other game language has been tried.
 4. **It does not save for you.** When it finishes, check the result against the original screenshot, add your traps, then save it yourself. In the Chinese game the save button is “稍后完成”. If two buildings of the same size are swapped, the app cannot tell.
 5. **Don't touch the screen while it is placing.** To stop, tap “停止” (Stop) in the bar at the top. If it stops before finishing, whether you stopped it or it stopped itself, **do not save**: the slot has most likely been cleared already. To leave and keep your old layout, tap the wrench on the right, tap the red “取消” (Cancel), then tap “确定” (OK) when asked to confirm. The “稍后完成” button above Cancel saves, so don't tap it by mistake. We haven't checked these buttons on the international version, and they may differ.
 6. **Very large sceneries don't work**, meaning those where the map fills only a small part of the screen when fully zoomed out. The app clears the slot first, tries twice, then stops. Small sceneries work only in Steady mode. Buildings with skins are often misread, except for these five sets: Qingming (清明), Ink Wash (水墨), Shadow Puppet (皮影), Qingyun (青云) and Great Qin (大秦). These English set names are our own translations.
@@ -137,7 +137,7 @@ This is test version 0.4. It stops working at 20:00 Beijing time (UTC+8) on 3 Ja
    On Android 13 or later, if that switch is greyed out, go to Settings → Apps → 阵型识别 (the app's name), tap the three dots at the top right, choose “Allow restricted settings”, then go back and turn it on.
    - **稳定 (Steady)**: checks its own work, fixes what is wrong, then checks again. Takes about 1 to 2 minutes when the whole map fits on screen. Small sceneries such as the lava one take about 2 to 5 minutes; that figure comes from an earlier version and has not been retested. The first time in a new scenery adds a bit over a minute. Start with this mode.
    - **快速 (Fast, in testing)**: usually about half a minute, or 1 to 2 minutes the first time and after you upgrade buildings. It checks only once and does not work in small sceneries.
-4. On a 2800×1840 screen with the Chinese version of the game, the app opens the layout list by itself and waits for you to pick a slot. In all other cases, first open a slot you are not using and enter the editor. The app takes over from there.
+4. Open a spare slot in the editor, check the slot and tap “就摆这里” (Place here). The app checks the menu before clearing and verifies the result. For black frames, opt into “MuMu 兼容截图” and grant screen sharing for this run. Sharing ends when the task stops.
 
 ## How well it works
 

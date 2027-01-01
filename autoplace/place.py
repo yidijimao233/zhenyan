@@ -2,7 +2,7 @@ import time, sys
 import numpy as np
 sys.path.insert(0, __import__('os').path.join(__import__('os').path.dirname(__import__('os').path.abspath(__file__)), '..'))
 import view
-from pad import W2, H2, Unsafe
+from pad import W2, H2, Unsafe, measure_menu, menu_reading, wrench
 
 HERE = __import__('os').path.dirname(__import__('os').path.abspath(__file__))
 class Miss(Exception): pass
@@ -60,18 +60,111 @@ def steady(p):
         if st != 'other': break
         time.sleep(0.4)
     return st
+
+
+def editor_vote(im, model):
+    """Check the second button only. No navigation or gesture coordinates come from YOLO."""
+    from PIL import Image
+
+    roi = im.crop((1144, 0, 1400, 256)).resize((160, 160), Image.Resampling.BILINEAR)
+    rgb = np.asarray(roi, dtype="<f4")[:, :, :3].transpose(2, 0, 1) / 255
+    try:
+        result = np.frombuffer(bytes(model.run(rgb.tobytes())), dtype="<f4").reshape(6, -1)
+        if result.shape[1] == 0 or not np.isfinite(result).all():
+            raise ValueError("invalid output")
+    except Exception as exc:
+        raise Unsafe("E12 菜单模型运行失败，请重新打开阵型识别") from exc
+    x, y, w, h, active, empty = result
+    here = ((abs(x - 93) <= 14) & (abs(y - 70) <= 13)
+            & (abs(w - 120) <= 19) & (abs(h - 32) <= 9))
+    a, b = (float(scores[here].max(initial=0)) for scores in (active, empty))
+    if min(a, b) >= .40:
+        return "conflict", "YOLO 同时读到两种状态"
+    if max(a, b) < .65 or abs(a - b) < .35:
+        return None, "YOLO 不确定，已加验画面"
+    return ("full", "YOLO 确认可移除") if a > b else ("empty", "YOLO 确认已清空")
+
+
+def blank_reason(im):
+    """Exclude the top status strip, which can be visible above a black game."""
+    def blank(box):
+        return max(pair[1] for pair in im.crop(box).resize((24, 24)).getextrema()[:3]) < 12
+    if not blank((1190, 28, 1395, 579)):
+        return ""
+    if blank((200, 140, 1100, 735)):
+        return "E0 安卓返回黑屏"
+    return "E0 右侧截图全黑"
+
+
+def ready(p, phase, *, opened=False, cleared=False):
+    """Only fresh, matching frames may authorize the next operation."""
+    last = None
+    repeats = 0
+    # After the user's confirmation the overlay may still be disappearing.
+    # An already open menu must not turn into a tap on a supposed wrench.
+    confirmed = vars(p).pop("confirmed_menu", None)
+    opened = opened or confirmed is True
+    model = vars(p).get("menu_model")
+    p.editor_phase = phase
+    p.menu_note = ""
+    reason = "E7 画面仍在变化"
+    for i in range(24 if confirmed is not None else 12):
+        p.check()
+        im = p.half()
+        dark = blank_reason(im)
+        if dark:
+            reason = dark
+            p.menu_note = ""
+            last, repeats = None, 0
+            if i == 2:
+                p.tell("截图全黑，等待新画面")
+            time.sleep(.22)
+            continue
+        button, only = menu_reading(im)
+        if button in ("full", "empty"):
+            state = (button, only)
+            if cleared and button != "empty":
+                state = None
+                reason = "E8 尚未确认清空"
+        elif not opened and not cleared and wrench(im):
+            state = ("closed", False)
+        else:
+            state = None
+            reason = button
+        repeats = repeats + 1 if state is not None and state == last else 1
+        last = state
+        if state is not None and repeats >= 2:
+            if model is not None and state[0] != "closed":
+                vote, p.menu_note = editor_vote(im, model)
+                if vote is not None and vote != button:
+                    reason = "E11 菜单模型与按钮颜色冲突"
+                    repeats = 0
+                    time.sleep(.10)
+                    continue
+                if vote is None and repeats < 3:
+                    time.sleep(.10)
+                    continue
+            p.check()
+            p.opened = state[0] != "closed"
+            p.editor_phase = ""
+            return im
+        if i == 7 and confirmed is not None:
+            p.tell("等待编辑菜单稳定，暂未移除")
+        time.sleep(.10)
+    suffix = "请检查右侧菜单，未完成勿保存"
+    if reason.startswith("E0"):
+        suffix = "请在阵眼勾选「MuMu 兼容截图」后重试"
+    raise Unsafe(f"{phase} · {reason}。{suffix}")
+
+
 def open_menu(p):
-    for _ in range(3):
-        p.opened = True
-        try: p.tap(2688, 920, why='开菜单', allow=('closed',))
-        except Unsafe:
-            if p.state() != 'open': raise
-            return p.last[1]
-        t = time.time()
-        while time.time() - t < 6:
-            im = p.half()
-            if p.state_of(im) == 'open': return im
-    raise Unsafe('菜单没打开，请看一眼屏幕')
+    p.opened = True
+    try:
+        p.tap(2688, 920, why='开菜单', allow=('closed',))
+    except Unsafe:
+        if p.state() != 'open':
+            raise
+    return ready(p, "展开菜单后", opened=True)
 def menu(p, want):
     st = steady(p)
     if st == 'other': raise Unsafe('不在编辑画面')
@@ -85,17 +178,69 @@ def menu(p, want):
             if p.state() == 'closed': p.opened = False; time.sleep(0.4); return
     raise Miss('菜单收不起来，停手')
 def only_on(im):
-    return im.getpixel((1300, 235))[0] < 180
+    return menu_reading(im)[1]
 def asks(im):
     r, g, b = im.getpixel((620, 480)); r2, g2, b2 = im.getpixel((845, 540)); return min(r, g, b) > 215 and g2 > 200 and b2 < 170
 def is_empty(im):
-    r, g, b = im.getpixel((1375, 95)); return abs(r-g) < 20 and abs(g-b) < 20
+    return menu_reading(im)[0] == "empty"
+
+
+def confirm_target(im):
+    """Find a green interior near the original dialog button, away from its text."""
+    if menu_reading(im)[0] in ("full", "empty"):
+        return None
+    # Text can cover either of the original sample points. Require both the
+    # bright dialog body and a separate green button with a plausible height.
+    body = np.asarray(im.crop((594, 457, 647, 499)))[:, :, :3]
+    if (body.min(axis=2) > 205).mean() < .28:
+        return None
+    pixels = np.asarray(im.crop((752, 507, 957, 622)), dtype=np.int16)
+    r, g, b = pixels[:, :, :3].transpose(2, 0, 1)
+    green = (g > 153) & (g - b > 63) & (g > r + 8)
+    rows = np.flatnonzero(green.sum(1) >= 28)
+    if len(rows) < 16 or rows[-1] - rows[0] > 105 or np.count_nonzero(green[21:72, 72:115]) < 220:
+        return None
+    center = 507 + int((rows[0] + rows[-1]) // 2)
+    return (1690, 2 * center) if 526 <= center <= 595 else None
+
+
+def clear_once(p, im):
+    p.editor_phase = "清空前"
+    state, only, target = measure_menu(im)
+    if target is None or only:
+        raise Unsafe("清空前未确认完整菜单，已停手")
+    if state == "empty":
+        p.editor_phase = ""
+        return
+    p.tell("正在点移除全部")
+    p.check()
+    p.tap(*target, '移除全部', allow=('open',))
+    p.editor_phase = "等待移除确认框"
+    p.tell("等待移除全部的确定按钮")
+    seen = None
+    dark = ""
+    for _ in range(12):
+        p.check()
+        prompt = p.half()
+        dark = blank_reason(prompt)
+        if is_empty(prompt):
+            break
+        target = confirm_target(prompt) if p.state_of(prompt) == "other" else None
+        if target and seen and abs(target[1] - seen[1]) <= 10:
+            p.check()
+            p.raw(f'd 0 {target[0]} {target[1]};w 60;u 0', '确定收集全部')
+            break
+        seen = target
+        time.sleep(.1)
+    else:
+        if dark:
+            raise Unsafe(dark + "，未点确定。请检查游戏中的弹窗")
+        raise Unsafe("E9 没看清移除确认框，未重复点击。请检查当前画面")
+    p.tell("核对场地是否已清空")
+    ready(p, "移除后", cleared=True)
+
+
 def clear(p):
-    menu(p, True)
-    for _ in range(4):
-        im = p.half()
-        if p.state_of(im) == 'open' and is_empty(im): break
-        if not asks(im): p.tap(2540, 226, '移除全部', allow=('open',)); time.sleep(0.8); im = p.half()
-        if asks(im): p.raw('d 0 1690 1145;w 60;u 0', '确定收集全部'); time.sleep(1.5)
-    else: raise Miss('没清空')
+    im = ready(p, "清空前")
+    clear_once(p, im if p.opened else open_menu(p))
     menu(p, False)

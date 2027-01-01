@@ -9,6 +9,7 @@
   - 还带着 setuptools（MIT）、pyelftools（公有领域），以及 bzip2 和 liblzma（许可见各自的项目）。
   - 以上不是全部，安装包里还有这些库自己带的依赖。
 - **遥测**：ONNX Runtime 自带微软的遥测代码（1DS）。应用没有申请联网权限，什么都发不出去。
+- **编辑菜单复核**使用两张手动截取的编辑菜单画面和增强样本训练，仅判断移除按钮的状态。随附 `mobile_assets/editor.onnx` 和 `editor.json`，训练工具为 Ultralytics YOLO（AGPL-3.0）。[训练与导出脚本](https://github.com/fengyiyahahaha/coc/blob/v1.6.4/tools/train_editor.py)使用本地提供的截图，编译应用无需重新训练。
 - **游戏画面**：截图、图标的版权属于 Supercell，不在 AGPL-3.0 的授权范围里。
 
 This material is unofficial and is not endorsed by Supercell. For more information see Supercell's Fan Content Policy: www.supercell.com/fan-content-policy.

@@ -39,7 +39,7 @@ def quick_try(s, B, W, again):
     road = plan(W); s.p.checked = 0; s.t0 = s.mark_t = time.time(); s.laps = []; tell = s.p.tell
     for _ in range(12):
         try:
-            tell('清空地图'); s.wipe(); s.lap('清空'); tell('认摆放区域')
+            tell('检查编辑画面，准备清空'); s.wipe(); s.lap('清空'); tell('认摆放区域')
             if again: s.p.slower(); s.careful()
             else: s.area()
             s.p.disturbed = 0; break

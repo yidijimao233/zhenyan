@@ -217,20 +217,11 @@ class Fast(Quick):
             except P.Miss as e:
                 if not again: raise
                 print('  清空没走顺，再来一次：', e, flush=True); s.trouble.append(f'清空再来了一次：{e}')
-                if P.asks(s.p.half()): s.p.raw(f'd 0 1690 1145;w {UP};u 0', '确定收集全部'); time.sleep(.5)
     def wipe_quick(s, limit):
-        p = s.p; s.fast = False; st = p.state_of(p.recent(.8))
-        for _ in range(3):
-            if st != 'other': break
-            time.sleep(.2); st = p.state()
-        if s.load() is None or st == 'other': return s.wipe_slow()
-        if st == 'closed':
-            try: im = s.open_menu(p.recent(.8))
-            except Off: return s.wipe_slow()
-        else: im = p.recent(.8)
-        if P.only_on(im): return s.wipe_slow()
-        if not P.is_empty(im):
-            p.raw(f'd 0 2540 226;w {UP};u 0', '移除全部'); time.sleep(.12); s.until(P.asks, limit, '确认框'); p.raw(f'd 0 1690 1145;w {UP};u 0', '确定收集全部'); time.sleep(.1)
+        p = s.p
+        s.fast = False
+        if s.load() is None: return s.wipe_slow()
+        s.prepare_editor()
         s.shrink(859, 760); s.early = None
         def look(im):
             for how in (align, calibrate):

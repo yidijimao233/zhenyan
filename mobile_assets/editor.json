@@ -1,0 +1,21 @@
+{
+  "names": [
+    "remove_active",
+    "remove_empty"
+  ],
+  "size": 160,
+  "input": "images",
+  "output_shape": [
+    1,
+    6,
+    "N"
+  ],
+  "source_weights": "editor/weights/last.pt",
+  "license_note": "Ultralytics YOLO (AGPL-3.0)，仅训练本地提供的两张编辑菜单截图及其增强样本。",
+  "crop": [
+    1144,
+    0,
+    1400,
+    256
+  ]
+}

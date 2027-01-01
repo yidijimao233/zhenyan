@@ -49,27 +49,30 @@ class Quick(Builder):
             if ok(im): return im
         if what == '菜单打开': raise pad.Unsafe('菜单没打开，请看一眼屏幕')
         raise P.Miss(f'等不到：{what}')
-    def wipe(s):
-        p = s.p; st = p.state_of(p.recent(0.8))
-        for _ in range(4):
-            if st != 'other': break
-            time.sleep(0.4); st = p.state()
-        if st == 'other': raise pad.Unsafe('不在编辑画面')
+    def prepare_editor(s):
+        """Shared entry for stable and fast modes. Return only with an empty editor."""
+        p = s.p
+        p.tell("读取右侧移除按钮")
+        im = P.ready(p, "清空前")
         if p.halved:
             try:
-                if st == 'open': P.menu(p, False)
+                if p.opened: P.menu(p, False)
                 p.recentre()
             except (view.Lost, Shifted) as e: print('  没能先把地图拖回正中', str(e)[:80], flush=True)
-            st = P.steady(p)
-            if st == 'other': raise pad.Unsafe('不在编辑画面')
-        p.opened = True
-        if st == 'closed': im = P.open_menu(p)
-        else: im = p.recent(0.8)
+            im = P.ready(p, "地图回正后")
+        if not p.opened:
+            im = P.open_menu(p)
         if P.only_on(im):
-            p.tap(2540, 498, '恢复显示', allow=('open',)); im = s.until(lambda im: p.state_of(im) == 'open' and not P.only_on(im), what='恢复显示')
+            p.tap(2540, 498, '恢复显示', allow=('open',))
+            s.until(lambda im: p.state_of(im) == 'open' and not P.only_on(im), what='恢复显示')
+            im = P.ready(p, "恢复显示后", opened=True)
         p.only = False
-        if not P.is_empty(im):
-            p.tap(2540, 226, '移除全部', allow=('open',)); s.until(P.asks, what='确认框'); p.raw('d 0 1690 1145;w 40;u 0', '确定收集全部'); s.until(lambda im: p.state_of(im) == 'open' and P.is_empty(im), what='清空')
+        P.clear_once(p, im)
+        p.tell("已确认清空，开始校准地图")
+
+    def wipe(s):
+        p = s.p
+        s.prepare_editor()
         p.pinch(1400, 1060, 640, 150, why='缩到最小', allow=('open',)); tray.fling(p); time.sleep(0.1); im = p.half(); s.early = None
         def look():
             t = time.time(); s.eyetime = 0

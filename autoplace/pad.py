@@ -20,6 +20,77 @@ def near(im, q, c, tol=24):
     return max(abs(a - b) for a, b in zip(im.getpixel(q), c)) < tol
 
 
+def menu_reading(im):
+    return measure_menu(im)[:2]
+
+
+def measure_menu(im):
+    """Find the Remove and Cancel rows, then check the buttons between them."""
+    import numpy as np
+
+    # Five strips inside the right end of the buttons, clear of icons and captions.
+    pixels = im.crop((1304, 0, 1370, 600)).resize((5, 600), Image.Resampling.BOX)
+    r, g, b = np.asarray(pixels, dtype=np.int16)[:, :, :3].transpose(2, 0, 1)
+
+    def across(mask):
+        return mask.sum(axis=1) >= 4
+
+    def center(mask, lo, hi):
+        edges = np.flatnonzero(np.diff(np.r_[False, mask[lo:hi], False]))
+        matches = [(a + z) // 2 + lo for a, z in edges.reshape(-1, 2) if 30 <= z - a <= 59]
+        return int(matches[0]) if len(matches) == 1 else None
+
+    green = across((g > 155) & (g - r > 10) & (g - b > 64))
+    gray = across((np.abs(r - g) < 18) & (np.abs(g - b) < 18) & (g > 108))
+    remove = center(green | gray, 66, 157)
+    red = across((r > 180) & (r - np.maximum(g, b) > 74))
+    bottom = center(red, 485, 599)
+    if bottom is None:
+        return "E1 编辑菜单下沿不完整", False, None
+    if remove is None or abs(remove - 113) > 18 or not 403 <= bottom - remove <= 455:
+        return "E2 移除行未对齐", False, None
+
+    def at(y):
+        return round(remove + (y - 112) * (bottom - remove) / 429)
+
+    def lit(mask, y, n=12):
+        mid = at(y)
+        return mask[mid-n:mid+n+1].sum() >= 1.5 * n
+
+    if abs(at(249) - 249) > 18 or not lit(green, 471):
+        return "E3 底部按钮未对齐", False, None
+    line = across((np.abs(r - g) < 20) & (np.abs(g - b) < 20) & (g > 37) & (g < 108))
+    if not lit(line, 431, 8) or sum(lit(green, y) for y in (46, 181, 318, 388)) < 3:
+        return "E4 菜单不完整", False, None
+    if not lit(green, 112) and not lit(gray, 112):
+        return "E5 移除状态不清", False, None
+    # In the war editor the pressed row can stay green. Compare it with the
+    # adjoining controls so a dim capture of the entire menu is not a press.
+    def level(y):
+        mid = at(y)
+        return np.median(g[mid-10:mid+10])
+
+    dark = across((g >= 103) & (g < 190) & (g - r > 24) & (g - b > 59))
+    pressed = lit(dark, 249) and level(249) + 30 < min(level(181), level(318))
+    only = bool(pressed) or not lit(green, 249)
+    if only and not (pressed or lit(gray, 249) or lit(red, 249) or lit(across((b > 155) & (b - r > 48)), 249)):
+        return "E6 城墙开关不清", False, None
+    return ("empty" if lit(gray, 112) else "full"), only, (2640, 2 * remove)
+
+
+def editor_menu(im):
+    return menu_reading(im)[0] in ("full", "empty")
+
+
+def wrench(im):
+    from nav import find
+
+    score, x, y = find(im, "key", (1288, 393, 1400, 529))
+    if score < .87 or abs(x - 1344) > 13 or abs(y - 460) > 15:
+        return False
+    return im.crop((x - 31, y - 40, x + 31, y + 40)).convert("L").getextrema()[1] > 218
+
+
 class Base:
     FRESH = 1.0
 
@@ -37,7 +108,8 @@ class Base:
     def state_of(im):
         dark = lambda q: max(im.getpixel(q)) < 120
         if near(im, (1318, 440), (247, 249, 234)) and near(im, (1345, 425), (251, 253, 240)) and dark((1345, 506)) and dark((1308, 460)): return "closed"
-        if near(im, (1318, 440), (72, 73, 68)) and near(im, (1250, 520), (233, 108, 108)): return "open"
+        if editor_menu(im): return "open"
+        if wrench(im): return "closed"
         return "other"
 
     def front(self): pass

@@ -7,6 +7,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Typeface
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -53,6 +54,23 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var shown: File? = null
     private var layoutPath = ""
     private var lookSeconds = 0.0
+
+    private var shareRequest: Intent? = null
+    private val authorize = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val game = shareRequest ?: return@registerForActivityResult
+        val grant = result.data
+        if (result.resultCode != RESULT_OK || grant == null || Build.VERSION.SDK_INT < 30) {
+            shareRequest = null
+            binding.status.text = "未授权屏幕共享，未操作游戏"
+        } else {
+            CaptureService.request(this, grant) { capture, error ->
+                shareRequest = null
+                if (isDestroyed || isFinishing) capture?.finish()
+                else if (capture == null) binding.status.text = error
+                else startPlacement(game, capture)
+            }
+        }
+    }
 
     private val pickImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) startAlignment { copyUriToCache(uri) }
@@ -256,10 +274,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun runModel(activeSession: OrtSession, inputBytes: ByteArray): ByteArray {
+    inner class MenuModel(private val session: OrtSession) {
+        fun run(input: ByteArray) = runModel(session, input, 160)
+    }
+
+    private fun runModel(activeSession: OrtSession, inputBytes: ByteArray, size: Int = inputSize): ByteArray {
         val env = OrtEnvironment.getEnvironment()
         val floats = ByteBuffer.wrap(inputBytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
-        val shape = longArrayOf(1, 3, inputSize.toLong(), inputSize.toLong())
+        val shape = longArrayOf(1, 3, size.toLong(), size.toLong())
         OnnxTensor.createTensor(env, floats, shape).use { tensor ->
             val inputName = activeSession.inputNames.first()
             activeSession.run(mapOf(inputName to tensor)).use { outputs ->
@@ -382,22 +404,48 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun place(game: Intent) {
+        if (shareRequest != null) return
+        if (!binding.shareScreen.isChecked) return startPlacement(game, null)
+        shareRequest = game
+        try {
+            val manager = getSystemService(MediaProjectionManager::class.java)
+            authorize.launch(manager.createScreenCaptureIntent())
+        } catch (e: Exception) {
+            shareRequest = null
+            binding.status.text = "无法启动系统屏幕共享，未操作游戏"
+        }
+    }
 
-        val service = PlaceService.live ?: return askAndPlace(sure = true)
+    private fun startPlacement(game: Intent, capture: CaptureService?) {
+        val service = PlaceService.live
+        if (service == null || busy || layoutPath.isEmpty() || !binding.placeButton.isEnabled || expired()) {
+            capture?.finish()
+            binding.status.text = "请检查无障碍服务和识别结果后重试"
+            return
+        }
         val folder = File(filesDir, "place").absolutePath
         val layout = layoutPath; val id = game.`package` ?: game.component?.packageName ?: ""; val mode = mode()
         val started = service.start({
             if (!Python.isStarted()) Python.start(AndroidPlatform(applicationContext))
 
-            Python.getInstance().getModule("autoplace.phone").callAttr("run", service, layout, folder, 0, id, mode).toString()
-        }) { text ->
-            val result = try { JSONObject(text) } catch (e: JSONException) { JSONObject().put("text", text) }
-            service.finishBar(result.optString("text"))
-            if (!isDestroyed) {
-                binding.status.text = result.optString("text")
+            val phone = Python.getInstance().getModule("autoplace.phone")
+            withModel("editor.onnx") { session ->
+                phone.callAttr("run", service, layout, folder, 0, id, mode, MenuModel(session)).toString()
             }
+        }, capture) { text ->
+            val result = try { JSONObject(text) } catch (e: JSONException) { JSONObject().put("text", text) }
+            val message = result.optString("text").let {
+                if (capture == null) it else it.replace("请在阵眼勾选「MuMu 兼容截图」后重试", "请检查共享范围和游戏画面，未完成勿保存")
+            }
+            service.finishBar(message)
+            if (!isDestroyed) binding.status.text = message
         }
-        if (started) startActivity(game.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) else binding.status.setText(R.string.place_busy)
+        if (started) {
+            startActivity(game.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } else {
+            capture?.finish()
+            binding.status.setText(R.string.place_busy)
+        }
     }
 
     private fun addText(text: String, bold: Boolean, mono: Boolean = false) {

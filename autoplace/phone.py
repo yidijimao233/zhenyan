@@ -13,15 +13,24 @@ class Tee:
     def flush(self): self.old.flush()
 
 
-def run(bridge, layout, folder, slot, game, mode=""):
+def run(bridge, layout, folder, slot, game, mode="", model=None):
+    # Android uses slot 0. Wait for the player before reading the screen or acting.
+    if not int(slot) and not bridge.ask("请进入备用阵型编辑。确认后将移除这里的全部建筑", "就摆这里"):
+        return json.dumps({"ok": False, "text": UNTOUCHED, "slot": 0}, ensure_ascii=False)
     os.makedirs(folder, exist_ok=True); os.environ["COC_RUN"] = folder; t0 = time.time(); out = {"ok": False, "text": "", "slot": int(slot)}; old = sys.stdout; sys.stdout = Tee(os.path.join(folder, "log.txt"), old)
     try:
-        import screen; bridge = screen.fit(bridge)
-        _run(bridge, layout, out, game, mode or ("fast" if os.environ.get("COC_FAST") == "1" or os.path.exists(os.path.join(folder, "fast")) else "steady"))
+        import screen
+        if not int(slot):
+            bridge.strict(True)
+        bridge = screen.fit(bridge)
+        _run(bridge, layout, out, game, mode or ("fast" if os.environ.get("COC_FAST") == "1" or os.path.exists(os.path.join(folder, "fast")) else "steady"), model)
     except Exception as e:
         import pad
         kind = {pad.Stopped: "停下了", pad.Unsafe: "停下了"}.get(type(e), "没摆成"); done = out.get("补过") or []
-        more = [getattr(bridge, "stuck", ""), _stuck(bridge, out.get("手")), f"开始修之前：{out['修之前']}" if out.get("修之前") else "", out.get("猜的", ""), f"照白圈补过 {len(done)} 处，没核实（" + "、".join("城墙" if q[0] == "wall" else chinese(q[0]) for q in done) + "）" if done else "", "中途离开过编辑画面" if getattr(h := out.pop("手", None), "away", False) or getattr(h, "gone", False) else ""]; out["text"] = f"{kind}：{e}" + "".join("。" + q for q in more if q)
+        hand = out.get("手")
+        phase = getattr(hand, "editor_phase", "")
+        hint = "" if phase else _stuck(bridge, hand)
+        more = [getattr(bridge, "stuck", ""), hint, f"开始修之前：{out['修之前']}" if out.get("修之前") else "", out.get("猜的", ""), f"照白圈补过 {len(done)} 处，没核实（" + "、".join("城墙" if q[0] == "wall" else chinese(q[0]) for q in done) + "）" if done else "", "中途离开过编辑画面" if getattr(h := out.pop("手", None), "away", False) or getattr(h, "gone", False) else ""]; out["text"] = f"{kind}：{e}" + "".join("。" + q for q in more if q)
         out["detail"] = traceback.format_exc(); print(out["detail"], flush=True)
     finally: sys.stdout = old; out.pop("手", None)
     out["用时"] = round(time.time() - t0, 1); s = json.dumps(out, ensure_ascii=False); open(os.path.join(folder, "report.json"), "w", encoding="utf-8").write(s); return s
@@ -82,17 +91,25 @@ def _enter(n, p, bridge, out, game):
 
 
 CHINA = "com.tencent.tmgp.supercell.clashofclans"
-def _run(bridge, layout, out, game, mode):
+def _run(bridge, layout, out, game, mode, model=None):
     bridge.say("准备中"); import droid, main, nav, pad, view, place; view.begin()
     L = json.load(open(layout, encoding="utf-8")); out["猜的"] = guessed(L); B = L["buildings"]; W = [tuple(c[:2]) for c in L["walls"]]; p = out["手"] = droid.Droid(bridge); out["laps"] = laps = [["准备", 0]]; out["trouble"] = []; t = time.time()
-    n = nav.Nav(p, bridge.say); quick = mode == "fast"; out["模式"] = "快速" if quick else "稳定"
-    while True:
-        try: _enter(n, p, bridge, out, game); break
-        except pad.Touched: p.settle_down(edit=False)
-        except pad.Unsafe:
-            if not p.hit(): raise
-            p.settle_down(edit=False)
-    bridge.strict(True); laps.append(["进编辑画面", round(time.time() - t, 1)])
+    p.menu_model = model
+    quick = mode == "fast"
+    out["模式"] = "快速" if quick else "稳定"
+    if out["slot"]:
+        # Keep explicit slot selection for the existing developer interface.
+        n = nav.Nav(p, bridge.say)
+        while True:
+            try: _enter(n, p, bridge, out, game); break
+            except pad.Touched: p.settle_down(edit=False)
+            except pad.Unsafe:
+                if not p.hit(): raise
+                p.settle_down(edit=False)
+        bridge.strict(True)
+    else:
+        p.confirmed_menu = False
+    laps.append(["进编辑画面", round(time.time() - t, 1)])
     s, bad, left, odd, own, ring = quick and _fast(bridge, p, L, B, W, out) or _steady(bridge, p, B, W, out)
     out.update({"城墙没放好": [list(map(int, c)) for c in bad], "建筑没放上": [list(map(str, q)) for q in left], "建筑没放准": [list(map(str, q)) for q in odd], "摆阵用时": s.spent, "连核对用时": s.total})
     parts = _faults(s, p, L, W, bad, left, odd, ring); kinds = getattr(s, "kinds", {}); short = getattr(s, "wall_short", 0); away = [q for q in left if q[3] == "没放上"]; none = [q for q in left if q[3] != "没放上"]

@@ -35,6 +35,12 @@
                 android:layout_weight="1"
                 android:text="@string/use_sample" />
         </LinearLayout>
+        <CheckBox
+            android:id="@+id/shareScreen"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:saveEnabled="false"
+            android:text="@string/share_screen" />
         <ProgressBar
             android:id="@+id/progress"
             style="?android:attr/progressBarStyleHorizontal"
