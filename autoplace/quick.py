@@ -371,32 +371,22 @@ class Quick(Builder):
         while n < len(c) and c[n][1] >= 0 and c[n][2] not in ('?', '其他') and not todo.get(c[n][2]): n += 1
         n -= 1
         kinds = sum(map(bool, todo.values())); rounds = lambda see: -(-kinds // see); return min(n, 7) if 0 < n < len(c) - 1 and rounds(len(c) - 1 - n) - rounds(len(c) - 1) >= 2 else 0
+    blur = ()
     def verify_batch(s, c, expect, who):
-        # 蓝卡收拢时可能暂时少一格。只重读库存，不重复拖放。
-        required = set()
-        for attempt in range(3):
-            seen = {k for _, k, _, _ in c}
-            off = {n for _, k, n, q in c if k in expect and expect[k] != (q or 1) and not n.startswith('wall')}
-            lost = {k for k, v in expect.items() if v > 0 and k not in seen} if s.at_start and len(c) >= 9 else set()
-            lost.update(required - seen)
-            if not lost and (not off or off == {who[-1][1]['type']}): return c
-            if s.p.hit(): return c
-            if attempt < 2:
-                time.sleep(0.18)
-                required.update(lost)
-                required.update(k for _, k, n, _ in c if n in off and expect.get(k, 0) > 0)
-                row = s.one_face(s.still())
-                if row:
-                    c = row
-                    s.note_odd(c)
-        if not s.tired:
-            reasons = []
-            if lost: reasons.append(f'{len(lost)} 个库存格未识别')
-            if off: reasons.append('数量不符：' + '、'.join(sorted(off)))
-            raise Again('连放后复核库存失败，' + '，'.join(reasons))
-        s.unsure = [*s.unsure, *(b['type'] for _, b in who)]
-        return c
-
+        last = {who[-1][1]['type']}; gone = set()
+        for look in range(3):
+            off = {n for _, k, n, q in c if k in expect and expect[k] != (q or 1) and not n.startswith('wall')}; seen = {k for _, k, _, _ in c}
+            if s.at_start and len(c) >= 9: gone |= {k for k, v in expect.items() if v > 0 and k not in seen}
+            whole = bool(c) and all(k >= 0 and n != '?' for _, k, n, _ in c) and (not s.at_start or abs(c[0][0] - tray.FIRST) < .8) and all(abs(q[0] - p[0] - tray.PITCH) < 2 for p, q in zip(c, c[1:]))
+            if s.p.hit() or not off - last and gone <= seen and (whole or not look):
+                if not whole: s.blur = [*s.blur, (last, [b['type'] for _, b in who])]
+                return c
+            if off - last or look == 2: break
+            time.sleep(.18); view = s.view; row = s.one_face(s.still())
+            if row: c = row
+            else: s.view = view
+        if not s.tired: raise Again('有一下没抓起来，后面的可能抓错了，' + ('数目不对：' + '、'.join(sorted(off)) if off - last else f'栏里有 {max(1, len(gone - seen))} 格一直没认出来'))
+        s.unsure = [*s.unsure, *(b['type'] for _, b in who)]; return c
     def quick_buildings(s, B):
         todo = collections.defaultdict(list)
         if s.leg: B = B + s.todo
@@ -407,9 +397,9 @@ class Quick(Builder):
         for lap in (0, 1):
             for _ in range(80):
                 if s.p.hit(): s.recover(); spare = {}; was = expect = None; quiet = 0; s.at_start = True
-                back = s.back.copy(); c = s.one_face(s.still(was=was, expect=expect)); strange = False; s.note_odd(c)
-                if who and expect:
-                    c = s.verify_batch(c, expect, who)
+                back = s.back.copy(); c = s.one_face(s.still(was=was, expect=expect)); strange = False
+                if who and expect: c = s.verify_batch(c, expect, who)
+                s.note_odd(c)
                 who = []
                 if s.moved() and not s.p.hit(): raise Again('摆建筑的时候地图被拖动了，前面的都偏了')
                 jump = s.blocked(c, todo)
@@ -654,6 +644,8 @@ class Quick(Builder):
             for n in {*need, *(m for m, _ in s.first.values() if not m.startswith('wall') and m not in ('?', '其他'))}:
                 K = [k for k, (m, _) in s.first.items() if m == n]; d = sum(s.slots.get(k, (n, 0))[1] for k in K) - sum(s.first[k][1] for k in K) + need[n]
                 if d: s.kinds[n] = d; print(f'  {n} 数目不对：编号、原来、现在 {[(k, s.first[k][1], s.slots.get(k, (n, 0))[1]) for k in K]}，栏里 {[(k, q) for k, (m, q) in s.slots.items() if m == n]}', flush=True)
+            short = {k[0] for k in gone} | {n for n, d in s.kinds.items() if d > 0}
+            s.unsure = [*s.unsure, *(n for last, what in s.blur if short & set(what) - last for n in what)]; s.blur = ()
             left = sum(q for n, q in s.rest.items() if n.startswith('wall')) - s.spare_walls; s.wall_short, s.wall_more = left, more; s.clean = not (s.unread or gone or s.kinds or more or over or left or len(miss) > lack)
             if s.clean: gone = s.unseen(B); s.clean = not gone
             print(f'  总对账 {t+1}：建筑不在位 {gone} 缺墙 {miss} 多墙 {more} 多占 {over} 栏里墙多剩 {left} 种类对不上 {s.kinds}', flush=True); s.over = over
