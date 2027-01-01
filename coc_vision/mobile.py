@@ -180,6 +180,63 @@ def locate(cls: str, x: float, y: float) -> str:
     return _as_json(work)
 
 
+def review(edits_json: str = "[]") -> str:
+
+    def work() -> dict:
+        from coc_vision.checklist import apply_edits, middle_of, name_of
+        from coc_vision.schema import GRID_SIZE, Building, building_size
+
+        if "rec" not in _pending:
+            raise ValueError("还没有识别结果")
+        rec, edits = _pending["rec"], json.loads(edits_json)
+        layout = apply_edits(rec.layout, edits) if edits else rec.layout
+        _check_counts(rec.layout, layout)
+        meta = layout.meta
+        names, missing = list(rec.looks.names), meta.get("missing", {})
+        doubts = {(d["type"], d["tx"], d["ty"]): d["how"] for d in meta.get("doubtful", [])}
+        items = []
+        width, height = _pending["image"].size
+
+        old, walls = {(b.type, b.tx, b.ty) for b in rec.layout.buildings}, {tuple(w[:2]) for w in rec.layout.walls}
+
+        def mark(b, state, options=()):
+            x, y = middle_of(b, rec.projection, rec.table)
+            corners = [rec.projection.tile_to_pixel(b.tx + u * b.size, b.ty + v * b.size)
+                       for u, v in ((0, 0), (1, 0), (1, 1), (0, 1))]
+            x, y = min(max(x, 0), width), min(max(y, 0), height)
+            items.append({"type": b.type, "tx": b.tx, "ty": b.ty, "x": x, "y": y, "state": state, "options": list(options),
+                          "walls": 0 if (b.type, b.tx, b.ty) in old else sum(
+                              (b.tx + i, b.ty + j) in walls for i in range(b.size) for j in range(b.size)),
+                          "polygon": [round(float(p), 2) for corner in corners for p in corner]})
+
+        for b in layout.buildings:
+            how = doubts.get((b.type, b.tx, b.ty))
+            mark(b, "guess" if how in ("mirrored", "inferred") else "check" if how else "done" if b.confidence == 1.0 else "seen")
+        marked = set()
+        for spot in [*meta.get("glow", []), *meta.get("left_out", [])]:
+            cell = spot["tx"], spot["ty"]
+            options = [c for c in (spot.get("types") or [spot.get("type")]) if c in names and missing.get(c)]
+            if options and cell not in marked:
+                mark(Building(options[0], *cell), "gap", options)
+                marked.add(cell)
+        catalog = [{"id": c, "name": name_of(c), "size": building_size(c), "lack": missing.get(c, 0)} for c in names]
+        return {"ok": True, "items": items, "catalog": catalog, "width": width, "height": height, "grid": GRID_SIZE}
+
+    return _as_json(work)
+
+
+def _check_counts(before, after) -> None:
+    from collections import Counter
+
+    from coc_vision.checklist import name_of, surplus
+
+    full = before.meta.get("full", {})
+    was, now = (surplus(Counter(b.type for b in layout.buildings), full) for layout in (before, after))
+    for cls, extra in now.items():
+        if extra > was.get(cls, 0):
+            raise ValueError(f"{name_of(cls)}已经到满级的座数了，看看是不是有一座重复了。")
+
+
 def edit(edits_json: str, out_dir: str, wall_model=None) -> str:
 
     def work() -> dict:
@@ -193,6 +250,7 @@ def edit(edits_json: str, out_dir: str, wall_model=None) -> str:
             old = replace(old, wall_runner=_runner_of(wall_model))
         rec = revise(_pending["image"], old, json.loads(edits_json))
         result = _render(_pending["image"], rec, out_dir)
+        result["notes"] = [*_pending["scan"].notes, *result["notes"]]
         _pending["rec"] = rec
         return result
 

@@ -78,7 +78,7 @@ class Quick(Builder):
         if not known and not s.ask('没看清这个场景的格子有多大，清空以后可能摆不成。只要不保存，原来的阵型就还在。要清空试试吗？', '先不摆', '清空试试'): raise pad.Stopped('没看清这个场景的格子有多大，先不摆。' + kept)
         if tiny and not s.mend: raise pad.Stopped('这个场景特别大，要先放大才能摆，“快速”还不会。换成“稳定”再来。' + kept)
         if known and not s.mend and not view.roomy(a * .98): raise pad.Stopped('场景太小，一屏放不下整张地图，“快速”还不会分两屏摆。换成“稳定”，或者换个大一点的场景。' + kept)
-        view.now['tiny'] = tiny; p.scouted = True
+        view.now['tiny'] = tiny; view.now['deep'] = not known or 66 * a > 1315; p.scouted = True
     home = False
     def bag(s, blur):
         return [{k: s.num.read(im, x) or blur for x, k, n, d in s.t.read(im) if n != '?'} for im in (s.p.half(), s.p.half())]
@@ -273,7 +273,19 @@ class Quick(Builder):
     def try_last(s, last):
         if last: s.p.tell(f'有 {len(last)} 座的地方像长着树，试一试'); s.t.gone = set(); s.book = {}
         for b in last:
-            r = s.put(b['type'], building_size(b['type']), b['tx'], b['ty']); s.fail = 0; P.deselect(s.p); print(f"  {b['type']} ({b['tx']},{b['ty']}) 试放：{r}", flush=True)
+            had = None
+            for _ in range(12):
+                try:
+                    left = s.sure(b['type']); cell = s.t.cell if left else None
+                    if had and left is not None and (left < had[0] or cell != had[1]): r = 'ok'; break
+                    if left: had = had or (left, cell)
+                    r = s.put(b['type'], building_size(b['type']), b['tx'], b['ty']); s.fail = 0; P.deselect(s.p); break
+                except pad.Touched: pass
+                except (pad.Unsafe, P.Miss, view.Lost):
+                    if not s.p.hit(): raise
+                s.recover(); s.t.gone = set(); s.book = {}
+            else: raise pad.Stopped('一直有人碰屏幕')
+            print(f"  {b['type']} ({b['tx']},{b['ty']}) 试放：{r}", flush=True)
             if r != 'ok': s.todo.append(b)
             if r == '红': s.treed.append(b)
     def halves(s, B, W):

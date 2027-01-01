@@ -113,11 +113,13 @@ class RestoreTest(unittest.TestCase):
             wall_runner: object = None
 
         seen = []
-        mobile._pending.update(rec=Rec(), image=None)
+        mobile._pending.update(rec=Rec(), image=None, scan=SimpleNamespace(notes=["截图转正了"]))
         model = SimpleNamespace(run=lambda *a: np.ones((44, 44), "<f4").tobytes())
         with (patch("coc_vision.pipeline.revise", side_effect=lambda i, rec, e: seen.append(rec) or rec),
-              patch.object(mobile, "_render", return_value={"ok": True})):
-            self.assertTrue(json.loads(mobile.edit("[]", "", model))["ok"])
+              patch.object(mobile, "_render", return_value={"ok": True, "notes": ["没有对齐地图边界"]})):
+            said = json.loads(mobile.edit("[]", "", model))
+        self.assertTrue(said["ok"])
+        self.assertEqual(said["notes"], ["截图转正了", "没有对齐地图边界"])
         self.assertEqual(seen[0].wall_runner(np.zeros(1), np.zeros(1)).shape, (44, 44))
 
     def test_black_frame_clears_previous_selection(self):

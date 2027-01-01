@@ -51,7 +51,7 @@
     <string name="no_browser">这台设备上没有能打开网页的应用。下载地址：github.com/yidijimao233/zhenyan</string>
     <string name="over_ok">知道了</string>
     <string name="must_title">用之前必看</string>
-    <string name="must">1. 有封号风险。游戏对脚本有限制，风险请自我把控。\n\n2. 只有平板能摆，手机上只能识别。只认 19 本。\n\n3. 摆到哪一格由你选，只试过战争基地。选中的那格会先被清空，别选正在用的。国际服和别的分辨率，要自己先点进那一格，打开编辑画面。\n\n4. 它不替你保存。摆完对着原图看一遍，补上陷阱，再自己点“稍后完成”。两座一样大的建筑放反了，它看不出来。\n\n5. 摆的时候别碰屏幕。要停，点上面条子里的“停止”。没摆完就停下的，别保存。右边的菜单没打开，先点扳手；已经开着，就别点那个位置，那里变成了“稍后完成”，点了会保存。再点红色的“取消”，点“确定”，原来的阵型还在。\n\n6. 特别大的场景摆不了，小场景只能用“稳定”。清明、水墨、皮影、青云、大秦以外的皮肤，容易认错。</string>
+    <string name="must">1. 有封号风险。游戏对脚本有限制，风险请自我把控。\n\n2. 只有平板能摆，手机上只能识别。只认 19 本。\n\n3. 摆到哪一格由你选，只试过战争基地。选中的那格会先被清空，别选正在用的。国际服和别的分辨率，要自己先点进那一格，打开编辑画面。\n\n4. 它不替你保存。摆完对着原图看一遍，补上陷阱，再自己点“稍后完成”。两座一样大的建筑放反了，它看不出来。\n\n5. 摆的时候别碰屏幕。要停，点上面条子里的“停止”。没摆完就停下的，别保存。右边的菜单没打开，先点扳手；已经开着，就别点那个位置，那里变成了“稍后完成”，点了会保存。再点红色的“取消”，点“确定”，原来的阵型还在。\n\n6. 特别大的场景和小场景，只能用“稳定”。清明、水墨、皮影、青云、大秦以外的皮肤，容易认错。</string>
     <string name="must_ok">看完了</string>
     <string name="old_android">摆阵要安卓 11 以上，这台不行。识别照常能用。</string>
     <string name="place_busy">正在摆，先等它摆完或点停止</string>
@@ -64,4 +64,17 @@
     <string name="few">只认出 %1$d 座，满级 19 本有 101 座。可能不是 19 本，或者截图没拍全。还要摆吗？</string>
     <string name="few_go">照样摆</string>
     <string name="cancel">取消</string>
+    <string name="review">认错了？对着截图改</string>
+    <string name="realign_ask">重新对齐会把这张图重新认一遍，你刚才改的都会没有。</string>
+    <string name="realign_go">重新对齐</string>
+    <string name="review_loading">正在打开截图…</string>
+    <string name="review_no_image">截图打不开了，请重新选图。</string>
+    <string name="log_button">导出上次摆阵记录</string>
+    <string name="log_title">导出摆阵记录</string>
+    <string name="log_none">还没有摆阵记录。摆过一次才有，只留最近一次。</string>
+    <string name="log_ask">%1$s 那次：%2$s\n\n只有文字记录，不含截图。存在你选的位置，不会自动发给任何人。</string>
+    <string name="log_go">选位置保存</string>
+    <string name="log_done">存好了</string>
+    <string name="log_failed">没存成，请换个位置再试</string>
+    <string name="log_no_picker">这台设备没有保存文件的界面，导不出来</string>
 </resources>

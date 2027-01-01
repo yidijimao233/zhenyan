@@ -9,6 +9,7 @@
   - 还带着 setuptools（MIT）、pyelftools（公有领域），以及 bzip2 和 liblzma（许可见各自的项目）。
   - 以上不是全部，安装包里还有这些库自己带的依赖。
 - **遥测**：ONNX Runtime 自带微软的遥测代码（1DS）。应用没有申请联网权限，什么都发不出去。
+- **合作者的代码**：人工核对界面、导出摆阵记录、截图转正和翻拍校正，来自 [fengyiyahahaha](https://github.com/fengyiyahahaha/coc) 的修改版，按 AGPL-3.0 使用，有改动。
 - **游戏画面**：截图、图标的版权属于 Supercell，不在 AGPL-3.0 的授权范围里。
 
 This material is unofficial and is not endorsed by Supercell. For more information see Supercell's Fan Content Policy: www.supercell.com/fan-content-policy.

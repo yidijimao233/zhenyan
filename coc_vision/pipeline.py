@@ -15,7 +15,7 @@ from coc_vision.advice.coverage import compute_coverage, load_defense_ranges
 from coc_vision.advice.directions import format_ranking, rank_directions
 from coc_vision.advice.heatmap import render_heatmap
 from coc_vision.checklist import (
-    HIDDEN, apply_edits, faint_spots, leave_out, make_checklist, still_missing, missing_text, name_of, spot_text, surplus, with_user_walls,
+    HIDDEN, apply_edits, faint_spots, leave_out, make_checklist, still_missing, missing_text, name_of, spot_text, surplus, with_user_walls, ignored,
 )
 from coc_vision.detect.evidence import (
     FLOOR, Frame, Pick, as_detections, choose, cut_off, middle_seen, tile_evidence,
@@ -368,6 +368,7 @@ def _add_glow(image: Image.Image, layout: Layout, projection: GridProjection, ta
     spots = likely_spots(image, projection, [*layout.buildings, *(Building(s["type"], s["tx"], s["ty"]) for s in left)],
                          layout.walls, dict(rest), table, frame, max(0, (MOST if whole else FEW_SPOTS) - len(left)),
                          layout.meta.get("hints", ()), walls_unknown)
+    spots = [s for s in spots if not ignored(s, layout.meta)]
     layout.meta["glow"] = [{"size": s["size"], "tx": s["tx"], "ty": s["ty"], "types": [s["type"]], "score": s["conf"]}
                            for s in left] + spots
     if spots:

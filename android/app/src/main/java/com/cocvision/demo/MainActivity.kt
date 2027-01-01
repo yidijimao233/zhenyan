@@ -58,10 +58,16 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var shown: File? = null
     private var overBox: AlertDialog? = null
     private var layoutPath = ""
+    private var edited = false
+    private var reviewDialog: ReviewDialog? = null
     private var lookSeconds = 0.0
 
     private val pickImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) startAlignment { copyUriToCache(uri) }
+    }
+
+    private val saveLog = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: Uri? ->
+        if (uri != null) exportLog(uri)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -96,6 +102,8 @@ class MainActivity : AppCompatActivity() {
         binding.skipButton.setOnClickListener { startRecognition("") }
 
         binding.placeButton.setOnClickListener { askAndPlace() }
+        binding.reviewButton.setOnClickListener { reviewLayout() }
+        binding.logButton.setOnClickListener { askLog() }
         binding.slotButton.isClickable = false
         binding.modeFast.isEnabled = FAST_READY && cannot() == null && !phone()
         binding.modeSteady.isEnabled = cannot() == null
@@ -107,7 +115,11 @@ class MainActivity : AppCompatActivity() {
             if (on) { getPreferences(MODE_PRIVATE).edit().putString("mode", if (id == R.id.modeFast) "fast" else "steady").apply(); showMode() }
         }
         showMode()
-        binding.realignButton.setOnClickListener { binding.placePanel.visibility = View.GONE; binding.alignPanel.visibility = View.VISIBLE }
+        val realign = { binding.placePanel.visibility = View.GONE; binding.alignPanel.visibility = View.VISIBLE }
+        binding.realignButton.setOnClickListener {
+            if (!edited) realign() else AlertDialog.Builder(this).setMessage(R.string.realign_ask)
+                .setPositiveButton(R.string.realign_go) { _, _ -> realign() }.setNegativeButton(R.string.cancel, null).show()
+        }
         binding.slotButton.setText(R.string.slot_none)
         if (savedInstanceState == null) takeShared(intent)
     }
@@ -204,6 +216,7 @@ class MainActivity : AppCompatActivity() {
         binding.comparison.visibility = View.GONE
         shown = null
         layoutPath = ""
+        edited = false
         binding.boundaryView.clearImage()
         binding.results.removeAllViews()
         binding.alignPanel.visibility = View.GONE
@@ -264,6 +277,7 @@ class MainActivity : AppCompatActivity() {
         if (busy) return
         binding.alignPanel.visibility = View.GONE
         binding.placePanel.visibility = View.GONE
+        edited = false
         setBusy(true, getString(R.string.working))
         binding.results.removeAllViews()
         worker.execute {
@@ -304,14 +318,59 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
-    private fun recognize(boundaryJson: String, selected: Boolean): JSONObject {
-        val outDir = File(cacheDir, "result").apply { mkdirs() }
+    private fun recognize(payload: String, selected: Boolean = false, editing: Boolean = false): JSONObject {
+
+        val folder = if (editing && File(layoutPath).parentFile?.name == "result") "revised" else "result"
+        val outDir = File(cacheDir, folder).apply { mkdirs() }
         val mobile = Python.getInstance().getModule("coc_vision.mobile")
 
-        fun finish(model: WallModel?) = mobile.callAttr("finish", outDir.absolutePath, boundaryJson, model, selected)
+        fun finish(model: WallModel?) = if (editing) mobile.callAttr("edit", payload, outDir.absolutePath, model)
+            else mobile.callAttr("finish", outDir.absolutePath, payload, model, selected)
         val said = if (selected || "walls.onnx" !in (assets.list("") ?: emptyArray())) finish(null)
             else withModel("walls.onnx") { finish(WallModel(it, File(filesDir, "wall_ms.txt"))) }
         return JSONObject(said.toString())
+    }
+
+    private fun reviewLayout() {
+        val image = shown ?: return
+        if (busy || layoutPath.isEmpty() || expired()) return
+        if (PlaceService.live?.working == true) { binding.status.setText(R.string.place_busy); return }
+        val status = binding.status.text.toString()
+        setBusy(true, getString(R.string.review_loading))
+        worker.execute {
+            val photo = try { loadSampled(image, 2400) } catch (e: Throwable) { null }
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                if (photo == null) { setBusy(false, getString(R.string.review_no_image)); return@runOnUiThread }
+                val dialog = ReviewDialog(this, photo, worker, binding.placeButton.isEnabled,
+                    save = { edits -> recognize(edits, editing = true).also { lookForHoles(it) } },
+                    finish = { result, seconds, place ->
+                        if (result == null) setBusy(false, status) else {
+                            edited = true
+                            binding.results.removeAllViews()
+                            showResult(result, seconds)
+                            binding.root.post { binding.root.scrollTo(0, 0) }
+                        }
+                        if (place && binding.placeButton.isEnabled && waiting == null) askAndPlace()
+                    })
+                reviewDialog = dialog
+                dialog.setOnDismissListener {
+                    reviewDialog = null
+                    if (busy && !isDestroyed) setBusy(false, status)
+                }
+                dialog.show()
+            }
+        }
+    }
+
+    override fun onConfigurationChanged(now: android.content.res.Configuration) {
+        super.onConfigurationChanged(now)
+        reviewDialog?.arrange()
+    }
+
+    override fun onDestroy() {
+        reviewDialog?.dismiss()
+        super.onDestroy()
     }
 
     private fun lookForHoles(result: JSONObject) {
@@ -389,6 +448,7 @@ class MainActivity : AppCompatActivity() {
         val aligned = !warnings.contains("没有对齐地图边界") && !warnings.contains("重新对齐边界")
         binding.placePanel.visibility = if (layoutPath.isNotEmpty()) View.VISIBLE else View.GONE
         binding.placeButton.isEnabled = aligned && cannot() == null
+        binding.reviewButton.isEnabled = aligned
         if (!aligned) addText(getString(R.string.place_align_first), bold = false)
 
         result.optJSONObject("holes")?.let {
@@ -487,6 +547,31 @@ class MainActivity : AppCompatActivity() {
             }
         }
         if (started) startActivity(game.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) else binding.status.setText(R.string.place_busy)
+    }
+
+    private fun askLog() {
+        if (PlaceService.live?.working == true) { Toast.makeText(this, R.string.place_busy, Toast.LENGTH_LONG).show(); return }
+        val log = RunLog(File(filesDir, "place"))
+        val box = AlertDialog.Builder(this).setTitle(R.string.log_title)
+        if (!log.exists()) { box.setMessage(R.string.log_none).setPositiveButton(R.string.over_ok, null).show(); return }
+        box.setMessage(getString(R.string.log_ask, log.time(), log.said())).setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.log_go) { _, _ ->
+                try { saveLog.launch(log.name()) } catch (e: ActivityNotFoundException) { Toast.makeText(this, R.string.log_no_picker, Toast.LENGTH_LONG).show() }
+            }.show()
+    }
+
+    private fun exportLog(uri: Uri) {
+
+        if (PlaceService.live?.working == true) { Toast.makeText(this, R.string.place_busy, Toast.LENGTH_LONG).show(); return }
+        val app = applicationContext
+        worker.execute {
+            val about = "阵眼 ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）\n${Build.MANUFACTURER} ${Build.MODEL}，安卓 ${Build.VERSION.RELEASE}\n"
+            val said = try {
+                checkNotNull(app.contentResolver.openOutputStream(uri, "w")).use { RunLog(File(app.filesDir, "place")).write(it, about) }
+                R.string.log_done
+            } catch (e: Exception) { R.string.log_failed }
+            runOnUiThread { Toast.makeText(app, said, Toast.LENGTH_LONG).show() }
+        }
     }
 
     private fun addText(text: String, bold: Boolean, mono: Boolean = false) {

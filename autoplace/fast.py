@@ -219,7 +219,7 @@ class Fast(Quick):
                 print('  清空没走顺，再来一次：', e, flush=True); s.trouble.append(f'清空再来了一次：{e}')
                 if P.asks(s.p.half()): s.p.raw(f'd 0 1690 1145;w {UP};u 0', '确定收集全部'); time.sleep(.5)
     def wipe_quick(s, limit):
-        p = s.p; s.fast = False; st = p.state_of(p.recent(.8))
+        p = s.p; s.fast = s.empty = False; view.now.pop('proof', None); st = p.state_of(p.recent(.8))
         for _ in range(3):
             if st != 'other': break
             time.sleep(.2); st = p.state()
@@ -236,13 +236,19 @@ class Fast(Quick):
             for how in (align, calibrate):
                 try: return how(im, view.SPOTS_MENU), dict(view.now)
                 except view.Lost as e: print('  菜单开着没对上：', str(e)[:100], flush=True)
-        s.eyebox = s.later(.05, look); time.sleep(.12); p.raw(f'd 0 2202 570;w {UP};u 0', '收菜单'); im = s.until(lambda q: p.state_of(q) == 'closed', limit, '菜单收起')
+        s.eyebox = s.later(.05, look); time.sleep(.12); s.see_empty(); p.raw(f'd 0 2202 570;w {UP};u 0', '收菜单'); im = s.until(lambda q: p.state_of(q) == 'closed', limit, '菜单收起')
         want = [(k, n, c) for k, n, c in s.std]; p.opened = p.only = False
         for look in range(4):
             if s.tray_is(im, want) is not None: s.fast = True; p.see_idle(im); s.bare_map = im; return
             if look < 2: time.sleep(.12); im = p.half()
             elif look == 2: im = tray.home(p)
         print('  清空后和标准图对不上，按老办法来', flush=True); s.trouble.append('清空后和标准图对不上'); s.take(s.eyebox); s.stale(); s.wipe_slow()
+    def see_empty(s):
+        if not view.now.get('deep') or s.p.home: return
+        n = 0
+        for _ in range(4):
+            n = n + 1 if P.is_empty(s.p.half()) else 0
+            if n > 1: s.empty = True; return
     def shrink(s, a, b):
         ops = [f'd 0 350 {a}', f'd 1 2050 {a}', 'w 50']
         for i in range(1, 11): r, y = 850 - 79 * i, a + (b - a) * i / 10; ops += [f'm 0 {1200 - r} {y:.1f} 1 {1200 + r} {y:.1f}', 'w 16']

@@ -65,6 +65,12 @@
             android:layout_marginTop="12dp"
             android:orientation="vertical"
             android:visibility="gone">
+            <Button
+                android:id="@+id/reviewButton"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/review" />
             <com.google.android.material.button.MaterialButtonToggleGroup
                 android:id="@+id/modeGroup"
                 android:layout_width="match_parent"
@@ -186,6 +192,13 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical" />
+        <Button
+            android:id="@+id/logButton"
+            style="@style/Widget.MaterialComponents.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="@string/log_button" />
         <TextView
             android:id="@+id/about"
             android:layout_width="match_parent"

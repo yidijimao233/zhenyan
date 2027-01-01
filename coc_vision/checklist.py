@@ -117,6 +117,10 @@ def with_user_walls(walls: Sequence[tuple[int, int]], layout: Layout) -> list[tu
     return sorted(out)
 
 
+def ignored(spot: dict, meta: dict) -> bool:
+    return any(max(abs(spot["tx"] - x), abs(spot["ty"] - y)) <= 1 for x, y in meta.get("ignored", []))
+
+
 def apply_edits(
     layout: Layout, edits: Sequence[dict], projection: GridProjection | None = None, table: AnchorTable | None = None,
     middle_of_box: Callable[[Building], tuple[float, float, bool] | None] | None = None,
@@ -169,6 +173,8 @@ def apply_edits(
         elif op == "confirm":
             i = covering(tx, ty)
             buildings[i] = Building(buildings[i].type, buildings[i].tx, buildings[i].ty, buildings[i].level, 1.0)
+        elif op == "ignore":
+            meta["ignored"] = [*meta.get("ignored", []), [tx, ty]]
         elif op == "wall":
             on = bool(edit["on"])
             if not (0 <= tx < GRID_SIZE and 0 <= ty < GRID_SIZE):
@@ -191,6 +197,6 @@ def apply_edits(
     if "full" in meta:
         meta["left_out"] = [h for h in meta.get("left_out", []) if h["type"] in meta["missing"]]
     for key in ("hints", "glow", "left_out"):
-        meta[key] = [h for h in meta.get(key, [])
-                     if not taken[h["ty"] : h["ty"] + h["size"], h["tx"] : h["tx"] + h["size"]].any()]
+        meta[key] = [h for h in meta.get(key, []) if not ignored(h, meta)
+                     and not taken[h["ty"] : h["ty"] + h["size"], h["tx"] : h["tx"] + h["size"]].any()]
     return Layout(buildings, [], layout.town_hall_level, meta)
