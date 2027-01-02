@@ -93,7 +93,7 @@ def parse(raw: bytes) -> tuple[Layout, list[dict[str, Any]]]:
 
 def _depth(raw: bytes) -> int:
     now = most = 0
-    for mark in re.findall(rb'"(?:[^"\\]|\\.)*"|[\[\]{}]', raw):
+    for mark in re.findall(rb'"(?:[^"\\]|\\.)*"?|[\[\]{}]', raw):
         now += (mark in b"[{") - (mark in b"]}")
         most = max(most, now)
     return most

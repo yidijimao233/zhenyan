@@ -66,6 +66,8 @@
     <string name="cancel">取消</string>
     <string name="review">认错了？对着截图改</string>
     <string name="realign_ask">重新对齐会把这张图重新认一遍，你刚才改的都会没有。</string>
+    <string name="edits_ask">眼前这套是你改过的。换一套以后，改过的就没有了。</string>
+    <string name="edits_go">换一套</string>
     <string name="realign_go">重新对齐</string>
     <string name="review_loading">正在打开截图…</string>
     <string name="review_no_image">截图打不开了，请重新选图。</string>

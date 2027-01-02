@@ -8,7 +8,7 @@
   - 它们用到的底层库：OpenSSL 3（Apache-2.0）、SQLite（公有领域）、OpenBLAS（BSD-3-Clause）、libgfortran（GPL-3.0，附 GCC 运行库例外）、libjpeg-turbo（IJG、BSD-3-Clause 和 zlib）、FreeType（FTL）、LLVM libc++（Apache-2.0，附 LLVM 例外）、Mozilla 的根证书列表（MPL-2.0）。
   - 还带着 setuptools（MIT）、pyelftools（公有领域），以及 bzip2 和 liblzma（许可见各自的项目）。
   - 以上不是全部，安装包里还有这些库自己带的依赖。
-- **遥测**：ONNX Runtime 自带微软的遥测代码（1DS）。应用没有申请联网权限，什么都发不出去。
+- **遥测**：ONNX Runtime 自带微软的遥测代码（1DS）。应用里已经关掉，不会往外发。应用联网只用来向 GitHub 查有没有新版。
 - **合作者的代码**：人工核对界面、导出摆阵记录、截图转正和翻拍校正，来自 [fengyiyahahaha](https://github.com/fengyiyahahaha/coc) 的修改版，按 AGPL-3.0 使用，有改动。
 - **游戏画面**：截图、图标的版权属于 Supercell，不在 AGPL-3.0 的授权范围里。
 

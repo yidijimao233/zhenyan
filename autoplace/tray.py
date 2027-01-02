@@ -127,7 +127,9 @@ class Tray:
             if n not in self.lone or D[i, b] >= MOVING.get(n, 18) or any(o[1] == k for o in r): continue
             mine = sorted((j for j, m in enumerate(self.names) if m == n), key=self.rank.__getitem__); R = [v for j, v in enumerate(self.rank) if j not in mine]
             left, right = ([self.rank[o[1]] for o in part if o[1] >= 0] for part in (r[:i], r[i+1:]))
-            if left: lo = left[-1]; hi = min((v for v in R if v > lo), default=lo + 1)
+            C = [self.rank[j] for j, m in enumerate(self.names) if m == 'clan_castle']
+            if n == 'guardian_shrine' and i and r[i-1][1] < 0 and C and (left[-1] if left else -1) < min(C) and max(C) < (right[0] if right else 1e9): lo = max(C); hi = min((v for v in R if v > lo), default=lo + 1)
+            elif left and not (right and r[i-1][1] < 0 <= r[i+1][1]): lo = left[-1]; hi = min((v for v in R if v > lo), default=lo + 1)
             elif right: hi = right[0]; lo = max((v for v in R if v < hi), default=hi - 1)
             r[i] = (q[0], k, n, q[3])
             if not left and not right: continue

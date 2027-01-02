@@ -150,7 +150,7 @@ internal class ReviewDialog(
         title.text = message
         map.isEnabled = false
         worker.execute {
-            val result = try { work() } catch (e: Exception) {
+            val result = try { work() } catch (e: Throwable) {
                 JSONObject().put("ok", false).put("error", e.message ?: "请重新核对")
             }
             host.runOnUiThread {

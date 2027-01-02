@@ -61,6 +61,7 @@ class MainActivity : AppCompatActivity() {
     private var round = 0
     private var counted = 101
     @Volatile private var shown: File? = null
+    private var keepBox: AlertDialog? = null
     private var nextBox: AlertDialog? = null
     private var overBox: AlertDialog? = null
     private var layoutPath = ""
@@ -85,8 +86,8 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        binding.pickButton.setOnClickListener { if (!expired()) pickImage.launch("image/*") }
-        binding.importButton.setOnClickListener { if (!expired()) pickLayout.launch("*/*") }
+        binding.pickButton.setOnClickListener { if (!expired()) keepEdits { pickImage.launch("image/*") } }
+        binding.importButton.setOnClickListener { if (!expired()) keepEdits { pickLayout.launch("*/*") } }
         if (BuildConfig.EXPIRES > 0) binding.intro.text = getString(R.string.trial, lastDay()) + "\n\n" + binding.intro.text
         if (!expired()) mustRead()
         binding.updateButton.setOnClickListener { openDownload() }
@@ -96,9 +97,11 @@ class MainActivity : AppCompatActivity() {
             if (samples.isEmpty()) {
                 binding.status.text = "安装包里没有示例图"
             } else {
-                val name = samples[sampleIndex % samples.size]
-                sampleIndex++
-                startAlignment { copyAssetToCache("samples/$name", "sample.jpg") }
+                keepEdits {
+                    val name = samples[sampleIndex % samples.size]
+                    sampleIndex++
+                    startAlignment { copyAssetToCache("samples/$name", "sample.jpg") }
+                }
             }
         }
 
@@ -134,6 +137,11 @@ class MainActivity : AppCompatActivity() {
         }
         binding.slotButton.setText(R.string.slot_none)
         if (savedInstanceState == null) takeShared(intent)
+    }
+
+    private fun keepEdits(go: () -> Unit) {
+        if (!edited) go() else keepBox = AlertDialog.Builder(this).setMessage(R.string.edits_ask)
+            .setPositiveButton(R.string.edits_go) { _, _ -> go() }.setNegativeButton(R.string.cancel, null).show()
     }
 
     private fun lastDay() = java.text.SimpleDateFormat("M 月 d 日 HH:mm", java.util.Locale.CHINA).format(java.util.Date(BuildConfig.EXPIRES))
@@ -296,6 +304,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun clearOld() {
         round++
+        keepBox?.dismiss()
         binding.comparison.visibility = View.GONE
         shown = null
         layoutPath = ""
@@ -404,7 +413,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread { binding.status.setText(R.string.restoring) }
             try {
                 detect(mobile.callAttr("begin_repair").toJava(ByteArray::class.java), R.string.looking_hd)
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 mobile.callAttr("skip_repair")
             }
         }
