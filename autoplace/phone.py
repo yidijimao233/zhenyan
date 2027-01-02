@@ -21,13 +21,13 @@ def run(bridge, layout, folder, slot, game, mode=""):
     except Exception as e:
         import pad
         kind = {pad.Stopped: "停下了", pad.Unsafe: "停下了"}.get(type(e), "没摆成"); done = out.get("补过") or []
-        more = [getattr(bridge, "stuck", ""), _stuck(bridge, out.get("手")), f"开始修之前：{out['修之前']}" if out.get("修之前") else "", out.get("猜的", ""), f"照白圈补过 {len(done)} 处，没核实（" + "、".join("城墙" if q[0] == "wall" else chinese(q[0]) for q in done) + "）" if done else "", "中途离开过编辑画面" if getattr(h := out.pop("手", None), "away", False) or getattr(h, "gone", False) else ""]; out["text"] = f"{kind}：{e}" + "".join("。" + q for q in more if q)
+        more = [getattr(bridge, "stuck", ""), _stuck(bridge, out.get("手"), "别保存" not in str(e)), f"开始修之前：{out['修之前']}" if out.get("修之前") else "", out.get("猜的", ""), f"照白圈补过 {len(done)} 处，没核实（" + "、".join("城墙" if q[0] == "wall" else chinese(q[0]) for q in done) + "）" if done else "", "中途离开过编辑画面" if getattr(h := out.pop("手", None), "away", False) or getattr(h, "gone", False) else ""]; out["text"] = f"{kind}：{e}" + "".join("。" + q for q in more if q)
         out["detail"] = traceback.format_exc(); print(out["detail"], flush=True)
     finally: sys.stdout = old; out.pop("手", None)
     out["用时"] = round(time.time() - t0, 1); s = json.dumps(out, ensure_ascii=False); open(os.path.join(folder, "report.json"), "w", encoding="utf-8").write(s); return s
 
 
-def _stuck(bridge, p):
+def _stuck(bridge, p, warn=False):
     only, menu = getattr(p, "only", False), getattr(p, "opened", False); sure = out = False
     try:
         import place; from droid import Droid, H2, W2; from PIL import Image
@@ -38,7 +38,9 @@ def _stuck(bridge, p):
             if b[:1] == bytes([97]): break
     except Exception as e: print("  没看成停在哪：", e, flush=True)
     seen = sure and only is not None
-    return "，".join(q for q in ("现在不在编辑画面，扳手键刚按过，这一格可能已经被保存了，去看一眼" if out and getattr(p, "knows_idle", False) and getattr(p, "owed", False) and not getattr(p, "gone", False) and not getattr(p, "away", False) else "",
+    begun = warn and getattr(p, "begun", 0); back = "在右边的菜单里点红色的“取消”退出去，原来的阵型还在"
+    note = "" if not begun else "你中途离开过，原来的阵型还在不在我说不准：别保存，先退出去，再进这一格看一眼" if getattr(p, "away", False) or getattr(p, "gone", False) else f"地图已经动过了：要是还在编辑画面，别保存，{back}；要是已经出来了，进这一格看看原来的阵型还在不在" if out or not sure else f"地图上是没核对完的新阵型，别保存，{back}" if begun == 2 else f"地图可能已经清空了，别保存，{back}"
+    return "，".join(q for q in (note, "现在不在编辑画面，扳手键刚按过，这一格可能已经被保存了，去看一眼" if out and getattr(p, "knows_idle", False) and getattr(p, "owed", False) and not getattr(p, "gone", False) and not getattr(p, "away", False) else "",
                                 "" if only is False else "画面停在“只显示城墙”，建筑没丢，在菜单里再点一下它就恢复" if seen else "要是看不见建筑，那是“只显示城墙”还开着，在菜单里再点一下就恢复",
                                 "" if not menu else "菜单还开着，原来扳手的位置现在是“稍后完成”，点了会保存" if sure else "要是菜单开着，原来扳手的位置就是“稍后完成”，点了会保存") if q)
 
@@ -108,7 +110,8 @@ def _run(bridge, layout, out, game, mode):
     if spare.get("城墙") and short > 0: spare["城墙"] -= short; spare = {k: v for k, v in spare.items() if v > 0}
     where = _stuck(bridge, p) if parts else ""
     out["栏里还剩"] = spare; more = "、".join(f"{k} {q}" for k, q in spare.items())
-    out["ok"] = not parts; out["text"] = (where + "。" if where else "") + ("摆好了，还没保存。" + own if not parts else "摆完了，但" + "，".join(parts) + "。") + (f"图上没认出来、要你自己放的：{more}。" if more else "") + "补上陷阱，再自己点保存"
+    rest = "这套阵型里没有、留在建筑栏里的" if L.get("meta", {}).get("source") == "import" else "图上没认出来、要你自己放的"
+    out["ok"] = not parts; out["text"] = (where + "。" if where else "") + ("摆好了，还没保存。" + own if not parts else "摆完了，但" + "，".join(parts) + "。") + (f"{rest}：{more}。" if more else "") + "补上陷阱，再自己点保存"
 
 
 def _lost(p):
@@ -121,9 +124,10 @@ def _faults(s, p, L, W, bad, left, odd, ring):
     import audit
     short = getattr(s, "wall_short", 0); lack = max(0, len(W) - s.wall_have); kinds = getattr(s, "kinds", {}); away = [q for q in left if q[3] == "没放上"]; none = [q for q in left if q[3] != "没放上"]
     names = lambda q: "、".join(f"{'城墙' if k == 'wall' else chinese(k)} {v}" for k, v in Counter(q).items()); dim = [q for q in odd if tuple(q[:3]) in s.dim]; off = [q for q in odd if q not in dim]; under = [q for q in dim if any(audit.covered(s.G, (int(q[1]) + i, int(q[2]) + j)) for i in (0, 1) for j in (0, 1))]; low = [*under, *getattr(s, "vague", ())]; dim = [q for q in dim if q not in under]
-    return [q for q in [f"号里的城墙不够，少了 {len(bad)} 块" if 0 < len(bad) <= lack else f"{len(bad)} 块城墙没放好" if bad else f"号里的城墙不够，少了 {lack} 块" if lack else "", "建筑栏反复读不清，种类没核对成" if getattr(s, "unread", False) else "", f"栏里多剩 {short} 块墙，看不出缺在哪" if short > 0 and not bad else "", f"城墙多放了 {-short} 块" if short < 0 else "", f"有 {len(s.wall_more)} 块城墙多出来，收不掉" if getattr(s, "wall_more", None) and s.mend else f"多出 {len(s.wall_more)} 块城墙" if getattr(s, "wall_more", None) else "",
-             f"没放上的：{names(q[0] for q in away)}" if away else "", (f"栏里找不到的：{names(q[0] for q in none)}" if s.unknown else f"号里没有的：{names(q[0] for q in none)}") if none else "", f"没放准的：{names(q[0] for q in off)}" if off else "", f"被别的建筑挡着、看不清放准没有的：{names(q[0] for q in dim)}，看一眼" if dim else "", f"最下角被提示字盖着、没法核对的：{names(q[0] for q in low)}，看一眼" if low else "", "".join(f"{chinese(n)}{'少放' if d > 0 else '多放'}了 {abs(d)} 座" for n, d in kinds.items() if d - sum(q[0] == n for q in odd)),
-             f"有一下没抓起来，那一屏的 {len(s.unsure)} 座里可能有两座互相放反了，看一眼" if s.unsure else "", f"栏里有 {s.unknown} 座的图标没见过，可能就是它们升级后换了样子" if none and s.unknown else "", f"{names(s.new_look)} 换了样子（等级和我见过的不一样），我是照它们在栏里的先后认的，看一眼" if s.new_look else "", *ring, guessed(L), "中途离开过编辑画面，回来以后清空重摆、重新核对过" if getattr(p, "away", False) and not any("离开" in q for q in ring) else ""] if q]
+    treed = {(b['type'], b['tx'], b['ty']) for b in getattr(s, 'treed', ())}
+    return [q for q in [f"号里的城墙不够，少了 {len(bad)} 块" if 0 < len(bad) <= lack else f"{len(bad)} 块城墙没放好" if bad else f"号里的城墙不够，少了 {lack} 块" if lack else "", "建筑栏反复读不清，种类没核对成" if getattr(s, "unread", False) else "", (f"有 {short} 块城墙的地方被树、石头占着，放不下" if short <= getattr(s, 'walled', 0) else f"栏里多剩 {short} 块墙，看不出缺在哪") if short > 0 and not bad else "", f"城墙多放了 {-short} 块" if short < 0 else "", f"有 {len(s.wall_more)} 块城墙多出来，收不掉" if getattr(s, "wall_more", None) and s.mend else f"多出 {len(s.wall_more)} 块城墙" if getattr(s, "wall_more", None) else "",
+             f"被树、石头占着放不下的：{names(q[0] for q in away if tuple(q[:3]) in treed)}" if any(tuple(q[:3]) in treed for q in away) else "", f"没放上的：{names(q[0] for q in away if tuple(q[:3]) not in treed)}" if any(tuple(q[:3]) not in treed for q in away) else "", (f"栏里找不到的：{names(q[0] for q in none)}" if s.unknown else f"号里没有的：{names(q[0] for q in none)}") if none else "", f"没放准的：{names(q[0] for q in off)}" if off else "", f"被别的建筑挡着、看不清放准没有的：{names(q[0] for q in dim)}，看一眼" if dim else "", f"被树挡着、没法核对的：{names(q[0] for q in getattr(s, 'veiled', ()))}，看一眼" if getattr(s, 'veiled', ()) else "", f"最下角被提示字盖着、没法核对的：{names(q[0] for q in low)}，看一眼" if low else "", "".join(f"{chinese(n)}{'少放' if d > 0 else '多放'}了 {abs(d)} 座" for n, d in kinds.items() if d - sum(q[0] == n for q in odd)),
+             f"有一下没抓起来，那一屏的 {len(s.unsure)} 座里可能有两座互相放反了，看一眼" if s.unsure else "", f"栏里有 {s.unknown} 座的图标没见过，可能就是它们升级后换了样子" if none and s.unknown else "", f"{names(s.new_look)} 换了样子（等级和我见过的不一样），我是照它们在栏里的先后认的，看一眼" if s.new_look else "", *ring, *s.doubts(), guessed(L), "中途离开过编辑画面，回来以后清空重摆、重新核对过" if getattr(p, "away", False) and not any("离开" in q for q in ring) else ""] if q]
 
 
 def _check_rings(s, bridge, B, W, bad, left, odd, out, first=0):
@@ -146,7 +150,7 @@ def _steady(bridge, p, B, W, out):
             error = e; tries += 1; print(f"!! 第 {tries} 遍停下：{type(e).__name__} {e}", flush=True); bridge.say("位置没对准，重来一遍")
             if tries >= 2: break
     out["laps"] += [list(q) for q in s.laps]; out["trouble"] += s.trouble
-    if error: raise RuntimeError(f"试了 {tries + slips} 遍都没摆成（{error}）。阵型位可能已经清空，别保存")
+    if error: raise RuntimeError(f"试了 {tries + slips} 遍都没摆成（{error}）。阵型位可能已经清空，别保存。在右边的菜单里点红色的“取消”退出去，原来的阵型还在" + ("。家乡的地图上要是有树、石头占着能摆建筑的地方，先挪开再试" if getattr(s, "home", False) else ""))
     return s, bad, left, odd, *_check_rings(s, bridge, B, W, bad, left, odd, out)
 
 

@@ -39,16 +39,21 @@ def quick_try(s, B, W, again):
     road = plan(W); s.p.checked = 0; s.t0 = s.mark_t = time.time(); s.laps = []; tell = s.p.tell
     for _ in range(12):
         try:
+            if not s.p.far and not getattr(s.p, 'scouted', False): tell('看场景大小'); s.scout(); s.lap('看场景')
+            s.p.begun = getattr(s.p, 'begun', 0) or not s.mend
             tell('清空地图'); s.wipe(); s.lap('清空'); tell('认摆放区域')
             if again: s.p.slower(); s.careful()
             else: s.area()
             s.p.disturbed = 0; break
-        except pad.Touched: s.p.settle_down()
+        except pad.Touched:
+            s.p.emptied = False
+            if s.p.settle_down(): s.p.scouted = False
         except (pad.Unsafe, P.Miss, view.Lost, Shifted):
             if not s.p.hit(): raise
-            s.p.settle_down()
+            s.p.emptied = False
+            if s.p.settle_down(): s.p.scouted = False
     else: raise pad.Stopped('一直有人碰屏幕')
-    s.place_all(B, W, road); s.spent = round(time.time() - s.t0, 1); print(f'== 摆完 {s.spent} 秒，下面是核对', flush=True)
+    s.p.begun = 2; s.place_all(B, W, road); s.think(); s.spent = round(time.time() - s.t0, 1); print(f'== 摆完 {s.spent} 秒，下面是核对', flush=True)
     bad, left, odd = settle_up(s, B, W); s.lap('总对账'); s.total = round(time.time() - s.t0, 1); print(f'== 连位置核对一共 {s.total} 秒', flush=True)
     return bad, left, odd
 def main():

@@ -6,5 +6,9 @@
         <item name="colorOnPrimary">#FFFFFF</item>
         <item name="colorSecondary">#B5651D</item>
         <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="alertDialogTheme">@style/ThemeOverlay.CocVision.Dialog</item>
+    </style>
+    <style name="ThemeOverlay.CocVision.Dialog" parent="ThemeOverlay.MaterialComponents.Dialog.Alert">
+        <item name="colorPrimary">@color/dialog_button</item>
     </style>
 </resources>

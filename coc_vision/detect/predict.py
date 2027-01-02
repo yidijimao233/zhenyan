@@ -9,7 +9,7 @@ from coc_vision.detect.onnx_io import detect_with_runner
 from coc_vision.schema import Detection
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-DEFAULT_WEIGHTS = ROOT / "runs" / "th19_real_72" / "weights" / "last.pt"
+DEFAULT_WEIGHTS = ROOT / "runs" / "th19_skin_try" / "weights" / "last.pt"
 TH13_WEIGHTS = ROOT / "runs" / "findthisbase_s" / "weights" / "best.pt"
 
 _model_cache: dict[str, object] = {}

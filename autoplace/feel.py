@@ -29,6 +29,15 @@ def seen(im, before):
     if best is None: return None
     _, x, y, a = best; return x, y, a
 
+def pair(im, before, a):
+    m = P.arrow_mask(im) * (1 - P.arrow_mask(before)); m[752:] = 0; H, W = m.shape; S = np.pad(np.pad(m, ((3, 3), (4, 4))), ((1, 0), (1, 0))).cumsum(0).cumsum(1); B = (S[7:, 9:] - S[:-7, 9:] - S[7:, :-9] + S[:-7, :-9]) / 63; best = None
+    for d in range(int(K * a * .95), int(np.ceil(K * a * 1.05)) + 1):
+        R = np.minimum(B[:, :-d], B[:, d:]); t = float(R.max())
+        if best is None or t > best[0]: best = t, d, R
+    t, d, R = best; ys, xs = np.nonzero(R > t - .06); k = np.hypot(xs - xs[0], ys - ys[0]) < 12; x, y = xs[k].mean(), ys[k].mean(); far = R.copy(); far[max(0, int(y) - 12):int(y) + 13, max(0, int(x) - 12):int(x) + 13] = 0
+    if t < .4 or far.max() > .6 * t: return None
+    return 2 * x + d, 2 * y - .75 * K * a, a
+
 def lean(p, G, stops):
     c = 1.5 + P.off(3); U, V = [], []
     for x, y, bx, by in stops:
@@ -58,24 +67,33 @@ def try_lean(p, G, cellx):
     finally:
         P.move(p, cur, P.OUTSIDE, wiggle=2); p.raw('u 0', '地图外松手'); time.sleep(0.3); P.deselect(p)
 
+def fit(pts):
+    mid = float(np.median([q[2] for q in pts])) if pts else 0; pts = [q for q in pts if abs(q[2] - mid) < .03 * mid]
+    if len(pts) < 5: raise view.Lost(f'摸边界：只看清 {len(pts)} 次')
+    a = float(np.median([q[2] for q in pts])); X = np.array([q[0] for q in pts]); Y = np.array([q[1] for q in pts]); ox, oy = X[0], Y[0]
+    def off(a, x0=X[0], y0=Y[0]):
+        m, t = (X - x0) / a, (Y - y0) / (0.75 * a); u, v = (m + t) / 2, (t - m) / 2; return np.abs(u - np.round(u)) + np.abs(v - np.round(v))
+    a = min(np.arange(0.97, 1.0301, 0.0005) * a, key=lambda q: float(np.median(off(q)) + off(q).mean()))
+    m, t = (X - ox) / a, (Y - oy) / (0.75 * a); u, v = np.round((m + t) / 2), np.round((t - m) / 2); n = len(X)
+    A = np.concatenate([np.stack([np.ones(n), np.zeros(n), u - v], 1), np.stack([np.zeros(n), np.ones(n), 0.75 * (u + v)], 1)]); ox, oy, a = np.linalg.lstsq(A, np.concatenate([X, Y]), rcond=None)[0]
+    err = float(off(a, ox, oy).max())
+    if a < 5 or err > 0.35: raise view.Lost(f'摸边界：格子对不齐 {err:.2f}，半宽 {a:.1f}')
+    return ox, oy, a, err, pts
+
 def feel(p, cellx):
+    about = view.now.get('about')
     before = p.half(); p.touch(f'd 0 {cellx} 1690;w 70', '摸边界'); cur = [(cellx, 1400)]; side = 0.0; P.move(p, (cellx, 1690), cur[0], settle=0, wiggle=0)
     def go(x, y): P.move(p, cur[0], (x, y)); cur[0] = (x, y); return p.half()
     try:
-        pts = []
+        pts, seconds = [], []
         for x, y in ((1400, 760), (1100, 760), (1400, 980), (1700, 760), (1400, 540), (800, 760), (2000, 760), (1400, 330), (1400, 1180)):
-            s = seen(go(x, y), before)
+            im = go(x, y); s = seen(im, before); q = about and pair(im, before, about)
             if s: pts.append((*s, x, y))
-        mid = float(np.median([q[2] for q in pts])) if pts else 0; pts = [q for q in pts if abs(q[2] - mid) < .03 * mid]
-        if len(pts) < 5: raise view.Lost(f'摸边界：只看清 {len(pts)} 次')
-        a = float(np.median([q[2] for q in pts])); X = np.array([q[0] for q in pts]); Y = np.array([q[1] for q in pts]); ox, oy = X[0], Y[0]
-        def off(a, x0=X[0], y0=Y[0]):
-            m, t = (X - x0) / a, (Y - y0) / (0.75 * a); u, v = (m + t) / 2, (t - m) / 2; return np.abs(u - np.round(u)) + np.abs(v - np.round(v))
-        a = min(np.arange(0.97, 1.0301, 0.0005) * a, key=lambda q: float(np.median(off(q)) + off(q).mean()))
-        m, t = (X - ox) / a, (Y - oy) / (0.75 * a); u, v = np.round((m + t) / 2), np.round((t - m) / 2); n = len(X)
-        A = np.concatenate([np.stack([np.ones(n), np.zeros(n), u - v], 1), np.stack([np.zeros(n), np.ones(n), 0.75 * (u + v)], 1)]); ox, oy, a = np.linalg.lstsq(A, np.concatenate([X, Y]), rcond=None)[0]
-        err = float(off(a, ox, oy).max())
-        if err > 0.35: raise view.Lost(f'摸边界：格子对不齐 {err:.2f}')
+            if q: seconds.append((*q, x, y))
+        try: ox, oy, a, err, pts = fit(pts)
+        except view.Lost as e:
+            if not about: raise
+            print('  ', e, f'→ 照地面花纹量到的大小再认，看清 {len(seconds)} 次', flush=True); ox, oy, a, err, pts = fit(seconds)
         G = view.fixed_view(float(ox), float(oy - 3 * 0.75 * a), float(a)); R = P.Ruler(G, 3); lift = P.off(3)
         if p.far:
             was = p.b.lean; T = [(q[3], q[4], q[0], q[1]) for q in pts]; side = lean(p, G, T)
@@ -99,20 +117,26 @@ def feel(p, cellx):
                     log.append((tx, ty, round(g, 2), round(r, 2))); return g > r
                 fu += tx - f[1]; fv += ty - f[2]
             im.save(os.path.join(pad.RUN, '摸边界看不清.png')); raise view.Lost(f'摸边界：({tx},{ty}) 看不清 {f} {log} {(round(ox), round(oy), round(float(a), 2), round(err, 2))}')
-        if not ok(0, 0): raise view.Lost('摸边界：屏幕中间放不下')
-        def edge(d):
-            lo, hi = 0, 44
+        base = next((q for q in ((0, 0), *(() if p.far else ((5, -5), (-5, 5), (6, 6), (-6, -6)))) if ok(*q)), None)
+        if base is None: raise view.Lost('摸边界：屏幕中间放不下')
+        def edge(d, side=0):
+            lo, hi = 0, 44; at = lambda k: (base[0] + d[0] * k + (side if d[0] == 0 else 0), base[1] + d[1] * k + (side if d[1] == 0 else 0))
+            if side and not ok(*at(0)): return 0
             while hi - lo > 1:
                 mid = (lo + hi) // 2
-                if ok(d[0] * mid, d[1] * mid): lo = mid
+                if ok(*at(mid)): lo = mid
                 else: hi = mid
             return lo
         r = {k: edge(d) for k, d in (('u+', (1, 0)), ('u-', (-1, 0)), ('v+', (0, 1)), ('v-', (0, -1)))}
         for k, m, (du, dv) in (('u', 'v', (1, 0)), ('v', 'u', (0, 1))):
-            a_, b_ = r[k + '+'], r[k + '-']; far_, near_ = ((a_ + 1) * du, (a_ + 1) * dv) in out, (-(b_ + 1) * du, -(b_ + 1) * dv) in out
+            a_, b_ = r[k + '+'], r[k + '-']; far_, near_ = (base[0] + (a_ + 1) * du, base[1] + (a_ + 1) * dv) in out, (base[0] - (b_ + 1) * du, base[1] - (b_ + 1) * dv) in out
             if a_ + b_ < 41 and far_ != near_: r[k + ('+' if far_ else '-')] = 41 - (b_ if far_ else a_); print('  有一头够不着，照另一头推：', k + ('+' if far_ else '-'), flush=True)
+        for k, d in (('u', (1, 0)), ('v', (0, 1))):
+            for side in (7, -7, 13):
+                if p.far or r[k + '+'] + r[k + '-'] >= 41: break
+                q = [edge((s_ * d[0], s_ * d[1]), side) for s_ in (1, -1)]; print(f'  {k} 方向只有 {r[k + "+"] + r[k + "-"] + 1} 个位置，错开 {side} 格再数：', q, flush=True); r[k + '+'], r[k + '-'] = max(r[k + '+'], q[0]), max(r[k + '-'], q[1])
         print('  摸到的边', r, '半宽', round(float(a), 2), '格子误差', round(err, 2), flush=True)
         if r['u+'] + r['u-'] != 41 or r['v+'] + r['v-'] != 41: raise view.Lost(f'摸边界：两头加起来不是 42 个位置 {r}')
-        x, y = G.tile_to_pixel(-r['u-'], -r['v-']); return float(x), float(y), float(a)
+        x, y = G.tile_to_pixel(base[0] - r['u-'], base[1] - r['v-']); return float(x), float(y), float(a)
     finally:
         P.move(p, cur[0], P.OUTSIDE, wiggle=2); p.raw('u 0', '地图外松手'); time.sleep(0.3); P.deselect(p)

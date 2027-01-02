@@ -9,6 +9,13 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:padding="16dp">
+        <Button
+            android:id="@+id/updateButton"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:visibility="gone" />
         <TextView
             android:id="@+id/intro"
             android:layout_width="match_parent"
@@ -35,6 +42,12 @@
                 android:layout_weight="1"
                 android:text="@string/use_sample" />
         </LinearLayout>
+        <Button
+            android:id="@+id/importButton"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/import_layout" />
         <ProgressBar
             android:id="@+id/progress"
             style="?android:attr/progressBarStyleHorizontal"
@@ -58,6 +71,12 @@
             android:layout_marginTop="12dp"
             android:orientation="vertical"
             android:visibility="gone">
+            <Button
+                android:id="@+id/reviewButton"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/review" />
             <com.google.android.material.button.MaterialButtonToggleGroup
                 android:id="@+id/modeGroup"
                 android:layout_width="match_parent"
@@ -102,6 +121,15 @@
                 android:layout_height="wrap_content"
                 android:text="@string/realign" />
         </LinearLayout>
+        <TextView
+            android:id="@+id/comparison"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:lineSpacingExtra="3dp"
+            android:textSize="14sp"
+            android:textIsSelectable="true"
+            android:visibility="gone" />
         <LinearLayout
             android:id="@+id/alignPanel"
             android:layout_width="match_parent"
@@ -170,6 +198,13 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical" />
+        <Button
+            android:id="@+id/logButton"
+            style="@style/Widget.MaterialComponents.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="@string/log_button" />
         <TextView
             android:id="@+id/about"
             android:layout_width="match_parent"
