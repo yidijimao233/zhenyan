@@ -118,7 +118,22 @@ class Tray:
             if back[a, b] == 1: k = self.order[b-1]; out.append((xs[a-1], k, self.names[k] if D[a-1, b-1] < MOVING.get(self.names[k], 18) else '?', round(float(D[a-1, b-1]), 1))); a -= 1; b -= 1
             elif back[a, b] == 2: out.append((xs[a-1], -1, '?', round(float(D[a-1].min()), 1))); a -= 1
             else: b -= 1
-        return out[::-1]
+        return self.moved(out[::-1], D)
+    def moved(self, r, D):
+        order = self.order
+        for i, q in enumerate(r):
+            if q[1] >= 0: continue
+            b = int(D[i].argmin()); k = order[b]; n = self.names[k]
+            if n not in self.lone or D[i, b] >= MOVING.get(n, 18) or any(o[1] == k for o in r): continue
+            mine = sorted((j for j, m in enumerate(self.names) if m == n), key=self.rank.__getitem__); R = [v for j, v in enumerate(self.rank) if j not in mine]
+            left, right = ([self.rank[o[1]] for o in part if o[1] >= 0] for part in (r[:i], r[i+1:]))
+            if left: lo = left[-1]; hi = min((v for v in R if v > lo), default=lo + 1)
+            elif right: hi = right[0]; lo = max((v for v in R if v < hi), default=hi - 1)
+            r[i] = (q[0], k, n, q[3])
+            if not left and not right: continue
+            for t, j in enumerate(mine, 1): self.rank[j] = lo + (hi - lo) * t / (len(mine) + 1)
+            self.sort(); print(f'  {n} 在建筑栏里换了位置', flush=True)
+        return r
     def find(self, p, name, tries=14):
         if name in self.gone: return None
         R = self.rank; want = [R[i] for i, n in enumerate(self.names) if n == name]

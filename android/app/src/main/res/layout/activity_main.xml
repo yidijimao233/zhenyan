@@ -42,6 +42,12 @@
                 android:layout_weight="1"
                 android:text="@string/use_sample" />
         </LinearLayout>
+        <Button
+            android:id="@+id/importButton"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/import_layout" />
         <ProgressBar
             android:id="@+id/progress"
             style="?android:attr/progressBarStyleHorizontal"

@@ -110,7 +110,8 @@ def _run(bridge, layout, out, game, mode):
     if spare.get("城墙") and short > 0: spare["城墙"] -= short; spare = {k: v for k, v in spare.items() if v > 0}
     where = _stuck(bridge, p) if parts else ""
     out["栏里还剩"] = spare; more = "、".join(f"{k} {q}" for k, q in spare.items())
-    out["ok"] = not parts; out["text"] = (where + "。" if where else "") + ("摆好了，还没保存。" + own if not parts else "摆完了，但" + "，".join(parts) + "。") + (f"图上没认出来、要你自己放的：{more}。" if more else "") + "补上陷阱，再自己点保存"
+    rest = "这套阵型里没有、留在建筑栏里的" if L.get("meta", {}).get("source") == "import" else "图上没认出来、要你自己放的"
+    out["ok"] = not parts; out["text"] = (where + "。" if where else "") + ("摆好了，还没保存。" + own if not parts else "摆完了，但" + "，".join(parts) + "。") + (f"{rest}：{more}。" if more else "") + "补上陷阱，再自己点保存"
 
 
 def _lost(p):

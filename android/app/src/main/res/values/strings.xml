@@ -55,11 +55,11 @@
     <string name="must_ok">看完了</string>
     <string name="old_android">摆阵要安卓 11 以上，这台不行。识别照常能用。</string>
     <string name="place_busy">正在摆，先等它摆完或点停止</string>
-    <string name="next_image">前一张还在认，认完接着认这张</string>
-    <string name="next_title">前一张认完了</string>
-    <string name="next_ask">刚才分享来的那张还排着。现在认它，会清掉眼前这张的结果。</string>
-    <string name="next_go">认新的那张</string>
-    <string name="next_no">不认了，看这张</string>
+    <string name="next_image">前一个还没弄完，弄完问你要不要打开这个。只留最后来的一个</string>
+    <string name="next_title">前一个弄完了</string>
+    <string name="next_ask">刚才送来的那个还排着。现在打开它，会清掉眼前这个的结果。</string>
+    <string name="next_go">打开新的</string>
+    <string name="next_no">不打开，看这个</string>
     <string name="few_title">认出来的建筑偏少</string>
     <string name="few">只认出 %1$d 座，满级 19 本有 101 座。可能不是 19 本，或者截图没拍全。还要摆吗？</string>
     <string name="few_go">照样摆</string>
@@ -77,4 +77,11 @@
     <string name="log_done">存好了</string>
     <string name="log_failed">没存成，请换个位置再试</string>
     <string name="log_no_picker">这台设备没有保存文件的界面，导不出来</string>
+    <string name="import_layout">导入阵型文件</string>
+    <string name="importing">正在读阵型文件…</string>
+    <string name="import_no_read">没导入：打不开这个文件，可能已经删了，或者没有读取权限。点“导入阵型文件”重新选一次试试</string>
+    <string name="import_kept">。\n\n眼前这套没动。</string>
+    <string name="layout_changed">刚才换了一套阵型，看过预览再点“摆上去”</string>
+    <string name="few_import_title">这套阵型的建筑偏少</string>
+    <string name="few_import">这套阵型只有 %1$d 座建筑，没用上的会留在建筑栏里，摆完多半会提示有剩下的。还要摆吗？</string>
 </resources>

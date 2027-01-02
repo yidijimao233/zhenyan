@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.View
 import android.widget.ImageView
@@ -22,6 +23,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.IntentCompat
+import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import com.cocvision.demo.databinding.ActivityMainBinding
@@ -46,6 +48,7 @@ class MainActivity : AppCompatActivity() {
         var asked = 0L
         var asking = false
         const val ASK_AGAIN = 6 * 3600_000L
+        val LAYOUT_TYPES = setOf("application/json", "text/json", "application/octet-stream")
         const val WAIT = 8
         const val PHONE_READY = false
         const val FAST_READY = true
@@ -53,9 +56,12 @@ class MainActivity : AppCompatActivity() {
 
     private var sampleIndex = 0
     private var busy = false
-    private var waiting: Uri? = null
+    private var waiting: (() -> Unit)? = null
+    private var imported = false
+    private var round = 0
     private var counted = 101
     @Volatile private var shown: File? = null
+    private var nextBox: AlertDialog? = null
     private var overBox: AlertDialog? = null
     private var layoutPath = ""
     private var edited = false
@@ -70,12 +76,17 @@ class MainActivity : AppCompatActivity() {
         if (uri != null) exportLog(uri)
     }
 
+    private val pickLayout = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) importFile(uri)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
         binding.pickButton.setOnClickListener { if (!expired()) pickImage.launch("image/*") }
+        binding.importButton.setOnClickListener { if (!expired()) pickLayout.launch("*/*") }
         if (BuildConfig.EXPIRES > 0) binding.intro.text = getString(R.string.trial, lastDay()) + "\n\n" + binding.intro.text
         if (!expired()) mustRead()
         binding.updateButton.setOnClickListener { openDownload() }
@@ -115,7 +126,8 @@ class MainActivity : AppCompatActivity() {
             if (on) { getPreferences(MODE_PRIVATE).edit().putString("mode", if (id == R.id.modeFast) "fast" else "steady").apply(); showMode() }
         }
         showMode()
-        val realign = { binding.placePanel.visibility = View.GONE; binding.alignPanel.visibility = View.VISIBLE }
+
+        val realign = { if (!imported && !busy) { binding.placePanel.visibility = View.GONE; binding.alignPanel.visibility = View.VISIBLE } }
         binding.realignButton.setOnClickListener {
             if (!edited) realign() else AlertDialog.Builder(this).setMessage(R.string.realign_ask)
                 .setPositiveButton(R.string.realign_go) { _, _ -> realign() }.setNegativeButton(R.string.cancel, null).show()
@@ -180,8 +192,9 @@ class MainActivity : AppCompatActivity() {
         binding.updateButton.visibility = if (newest != null) View.VISIBLE else View.GONE
         if (newest == null) return
         binding.updateButton.text = getString(R.string.update_line, newest)
-        if (memo.getString("told", null) == newest || !hasWindowFocus() || busy || over() || PlaceService.live?.working == true) return
-        memo.edit().putString("told", newest).apply()
+
+        if (memo.getString("told_version", null) == newest || !hasWindowFocus() || busy || over() || PlaceService.live?.working == true) return
+        memo.edit().putString("told_version", newest).apply()
         AlertDialog.Builder(this).setTitle(getString(R.string.update_title, newest)).setMessage(getString(R.string.update, BuildConfig.VERSION_NAME))
             .setPositiveButton(R.string.update_go) { _, _ -> openDownload() }.setNegativeButton(R.string.update_later, null).show()
     }
@@ -200,10 +213,97 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun takeShared(intent: Intent) {
-        if (intent.action != Intent.ACTION_SEND || expired()) return
-        val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) ?: return
 
-        if (busy) { waiting = uri; Toast.makeText(this, R.string.next_image, Toast.LENGTH_LONG).show() } else startAlignment { copyUriToCache(uri) }
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val uri = when (intent.action) {
+            Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+            Intent.ACTION_VIEW -> intent.data
+            else -> null
+        } ?: return
+        if (expired()) return
+        val start = when {
+            uri.scheme == "zhenyan" -> { -> importLink(uri.toString()) }
+            intent.action == Intent.ACTION_VIEW || isLayoutFile(intent.type, uri) -> { -> importFile(uri) }
+            else -> { -> startAlignment { copyUriToCache(uri) } }
+        }
+
+        if (busy || nextBox?.isShowing == true) { waiting = start; Toast.makeText(this, R.string.next_image, Toast.LENGTH_LONG).show() }
+        else if (edited && binding.alignPanel.visibility != View.VISIBLE) { waiting = start; nextShared() }
+        else start()
+    }
+
+    private fun isLayoutFile(type: String?, uri: Uri): Boolean {
+        val real = try { contentResolver.getType(uri) } catch (e: Exception) { null }.orEmpty()
+        return !real.startsWith("image/") && (type in LAYOUT_TYPES || real in LAYOUT_TYPES)
+    }
+
+    private fun importFile(uri: Uri) = startImport { python, folder ->
+        val file = File(cacheDir, "picked_layout")
+        contentResolver.openInputStream(uri).use { input ->
+            requireNotNull(input) { "打不开这个文件" }
+            file.outputStream().use { out ->
+                val buffer = ByteArray(65536)
+                var total = 0
+                while (total <= 1024 * 1024) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    total += n
+                    out.write(buffer, 0, n)
+                }
+            }
+        }
+        python.callAttr("open_file", file.absolutePath, nameOf(uri), folder)
+    }
+
+    private fun importLink(link: String) = startImport { python, folder -> python.callAttr("open_link", link, folder) }
+
+    private fun nameOf(uri: Uri): String = try {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+    } catch (e: Exception) { null }.orEmpty().removeSuffix(".json").take(60)
+
+    private fun startImport(read: (PyObject, String) -> PyObject) {
+        if (busy || expired()) return
+        if (PlaceService.live?.working == true) {
+            binding.status.setText(R.string.place_busy)
+            return
+        }
+        val before = binding.status.text
+        setBusy(true, getString(R.string.importing))
+        worker.execute {
+            val result = try {
+                if (!Python.isStarted()) Python.start(AndroidPlatform(applicationContext))
+                JSONObject(read(Python.getInstance().getModule("coc_vision.importer"), File(cacheDir, "import").absolutePath).toString())
+            } catch (e: SecurityException) {
+                JSONObject().put("ok", false).put("error", getString(R.string.import_no_read))
+            } catch (e: java.io.IOException) {
+                JSONObject().put("ok", false).put("error", getString(R.string.import_no_read))
+            } catch (e: Throwable) {
+                JSONObject().put("ok", false).put("error", "没导入，出错了：${e.javaClass.simpleName}: ${e.message}")
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+
+                if (!result.optBoolean("ok") && (layoutPath.isNotEmpty() || binding.alignPanel.visibility == View.VISIBLE)) {
+                    setBusy(false, before.toString())
+                    AlertDialog.Builder(this).setMessage(result.optString("error") + getString(R.string.import_kept)).setPositiveButton(R.string.over_ok, null).show()
+                } else {
+                    clearOld()
+                    showResult(result, 0.0)
+                }
+            }
+        }
+    }
+
+    private fun clearOld() {
+        round++
+        binding.comparison.visibility = View.GONE
+        shown = null
+        layoutPath = ""
+        edited = false
+        binding.boundaryView.clearImage()
+        binding.results.removeAllViews()
+        binding.alignPanel.visibility = View.GONE
+        binding.placePanel.visibility = View.GONE
     }
 
     private fun startAlignment(getImage: () -> File) {
@@ -213,14 +313,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         setBusy(true, getString(R.string.preparing))
-        binding.comparison.visibility = View.GONE
-        shown = null
-        layoutPath = ""
-        edited = false
-        binding.boundaryView.clearImage()
-        binding.results.removeAllViews()
-        binding.alignPanel.visibility = View.GONE
-        binding.placePanel.visibility = View.GONE
+        clearOld()
         worker.execute {
             try {
                 val image = getImage()
@@ -333,7 +426,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun reviewLayout() {
         val image = shown ?: return
-        if (busy || layoutPath.isEmpty() || expired()) return
+        if (busy || imported || layoutPath.isEmpty() || expired()) return
         if (PlaceService.live?.working == true) { binding.status.setText(R.string.place_busy); return }
         val status = binding.status.text.toString()
         setBusy(true, getString(R.string.review_loading))
@@ -439,7 +532,10 @@ class MainActivity : AppCompatActivity() {
             binding.status.text = result.optString("error", "识别失败")
             return
         }
-        binding.status.text = result.optString("summary") + String.format("（用时 %.1f 秒）", seconds)
+        imported = result.optBoolean("imported")
+        binding.status.text = result.optString("summary") + if (imported) "" else String.format("（用时 %.1f 秒）", seconds)
+        binding.realignButton.visibility = if (imported) View.GONE else View.VISIBLE
+        binding.reviewButton.visibility = if (imported) View.GONE else View.VISIBLE
 
         layoutPath = result.optString("layout")
         counted = result.optInt("count", 101)
@@ -503,8 +599,8 @@ class MainActivity : AppCompatActivity() {
         return (if (phone()) getString(R.string.phone_screen) else if (long != 2800 || short != 1840) getString(R.string.other_screen) else "") + (if (short < 1500) getString(R.string.low_screen) else "")
     }
 
-    private fun askAndPlace(sure: Boolean = false) {
-        if (expired()) return
+    private fun askAndPlace(sure: Boolean = false, of: Int = round) {
+        if (expired() || changed(of)) return
         cannot()?.let { binding.status.text = it; return }
         val service = PlaceService.live
         if (service == null) {
@@ -516,23 +612,30 @@ class MainActivity : AppCompatActivity() {
         if (service.working) { binding.status.setText(R.string.place_busy); return }
 
         if (counted < 90 && !sure) {
-            AlertDialog.Builder(this).setTitle(R.string.few_title).setMessage(getString(R.string.few, counted))
-                .setPositiveButton(R.string.few_go) { _, _ -> askAndPlace(sure = true) }.setNegativeButton(R.string.cancel, null).show()
+            AlertDialog.Builder(this).setTitle(if (imported) R.string.few_import_title else R.string.few_title).setMessage(getString(if (imported) R.string.few_import else R.string.few, counted))
+                .setPositiveButton(R.string.few_go) { _, _ -> askAndPlace(sure = true, of = of) }.setNegativeButton(R.string.cancel, null).show()
             return
         }
         val games = listOf(R.string.game_cn to CHINA, R.string.game_global to "com.supercell.clashofclans")
             .mapNotNull { (name, id) -> packageManager.getLaunchIntentForPackage(id)?.let { getString(name) to it } }
         when (games.size) {
             0 -> binding.status.setText(R.string.no_game)
-            1 -> place(games[0].second)
+            1 -> place(games[0].second, of)
             else -> AlertDialog.Builder(this).setTitle(R.string.which_game)
-                .setItems(games.map { it.first }.toTypedArray()) { _, i -> place(games[i].second) }.show()
+                .setItems(games.map { it.first }.toTypedArray()) { _, i -> place(games[i].second, of) }.show()
         }
     }
 
-    private fun place(game: Intent) {
+    private fun changed(of: Int): Boolean {
+        if (!busy && of == round && layoutPath.isNotEmpty()) return false
+        if (!busy) Toast.makeText(this, R.string.layout_changed, Toast.LENGTH_LONG).show()
+        return true
+    }
 
-        val service = PlaceService.live ?: return askAndPlace(sure = true)
+    private fun place(game: Intent, of: Int) {
+        if (changed(of)) return
+
+        val service = PlaceService.live ?: return askAndPlace(sure = true, of = of)
         val folder = File(filesDir, "place").absolutePath
         val layout = layoutPath; val id = game.`package` ?: game.component?.packageName ?: ""; val mode = mode()
         val started = service.start({
@@ -614,6 +717,7 @@ class MainActivity : AppCompatActivity() {
         binding.progress.visibility = if (busy) View.VISIBLE else View.GONE
         binding.pickButton.isEnabled = !busy
         binding.sampleButton.isEnabled = !busy
+        binding.importButton.isEnabled = !busy
         binding.confirmButton.isEnabled = !busy
         binding.skipButton.isEnabled = !busy
         binding.status.text = message
@@ -621,10 +725,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun nextShared() {
-        if (waiting == null || busy || isDestroyed || binding.alignPanel.visibility == View.VISIBLE) return
-        val go = { waiting?.let { uri -> if (!busy) { waiting = null; startAlignment { copyUriToCache(uri) } } } }
+        if (waiting == null || busy || isDestroyed || nextBox?.isShowing == true || binding.alignPanel.visibility == View.VISIBLE) return
+        val go = { waiting?.let { start -> if (!busy) { waiting = null; start() } } }
         if (binding.results.childCount == 0) { go(); return }
-        AlertDialog.Builder(this).setTitle(R.string.next_title).setMessage(R.string.next_ask).setCancelable(false)
+        nextBox = AlertDialog.Builder(this).setTitle(R.string.next_title).setMessage(R.string.next_ask).setCancelable(false)
             .setPositiveButton(R.string.next_go) { _, _ -> go() }.setNegativeButton(R.string.next_no) { _, _ -> waiting = null }.show()
     }
 
